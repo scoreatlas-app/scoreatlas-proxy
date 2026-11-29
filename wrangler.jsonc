@@ -4,11 +4,11 @@
   "compatibility_date": "2025-01-01",
   "vars": {
     "ALLOW": "https://scoreatlas.org,https://www.scoreatlas.org",
-    "VAPID_PUBLIC": "BFGfH113pvPNDiY931ecVEfe8j6DzOVbdO5lAvd2ED2iNx1UrKZSgJ_uhlUoIi7g64WGdw9Z6xhpghVq4mJsxEU"
+    "VAPID_PUBLIC": "BGnkSzEo2XCLLQXD9hobmFyDez0TXlH0DNdp97aLYvAttZfrbv0Eh-V-q4IwJ51SQV875ScK6UdXoOoQTFCMNJY"
   },
   "durable_objects": {
     "bindings": [{ "name": "CHAT", "class_name": "Chat" }, { "name": "LIVE", "class_name": "Live" }]
   },
-  "triggers": { "crons": ["*/20 * * * *", "7,37 * * * *"] },
+  "triggers": { "crons": ["*/1 * * * *", "*/20 * * * *", "7,37 * * * *"] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Chat"] }, { "tag": "v2", "new_sqlite_classes": ["Live"] }]
 }
