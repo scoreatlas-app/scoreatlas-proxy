@@ -68,6 +68,7 @@ async function refJob(env, k) {
 
 export default {
   async scheduled(ev, env, ctx) {
+    if (ev.cron === "* * * * *") { ctx.waitUntil(pushJob(env)); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) ctx.waitUntil(refJob(env, Math.floor(ev.scheduledTime / 1800000))); return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -164,6 +165,25 @@ export default {
       out.headers.set("Cache-Control", "no-store");
       return out;
     }
+    if (u.pathname.startsWith("/push/")) {
+      const JJ = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
+      if (!ok || req.method !== "POST") return new Response("Forbidden", { status: 403, headers: cors });
+      if (!env.CHAT) return JJ({ error: "Opslag niet beschikbaar" }, 501);
+      let b; try { const t = await req.text(); if (t.length > 20000) return JJ({ error: "Te groot" }, 413); b = JSON.parse(t); } catch (e) { return JJ({ error: "Bad request" }, 400); }
+      const sub = b && b.sub;
+      if (!sub || !sub.endpoint || !pushValid(sub)) return JJ({ error: "Ongeldige aanmelding" }, 400);
+      const st = env.CHAT.get(env.CHAT.idFromName("__push"));
+      if (u.pathname === "/push/sub") {
+        const r = await st.fetch("https://chat/push-put", { method: "POST", body: JSON.stringify({ sub, t: b.t, f: b.f, l: b.l }) });
+        return JJ(await r.json(), r.status);
+      }
+      if (u.pathname === "/push/unsub") { await st.fetch("https://chat/push-del", { method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }) }); return JJ({ ok: 1 }); }
+      if (u.pathname === "/push/test") {
+        const r = await pushSend(sub, { title: "ScoreAtlas", body: "✅ Meldingen werken! Je krijgt voortaan een melding bij elk doelpunt van je ⭐-wedstrijden en -teams.", tag: "test", url: "/" }, env, 300);
+        return JJ(r);
+      }
+      return JJ({ error: "Not found" }, 404);
+    }
     if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
     if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
     const cache = caches.default;
@@ -209,6 +229,7 @@ export class Chat {
     const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
     if (u.pathname === "/online") return this.online(ip, J);
     if (u.pathname === "/am") return this.am(req, ip, J);
+    if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
@@ -383,4 +404,101 @@ Chat.prototype.online = async function (ip, J) {
   if (this.on.size < 20000 || this.on.has(k)) this.on.set(k, now);
   for (const [x, t] of this.on) if (now - t > 90000) this.on.delete(x);
   return J({ n: this.on.size });
+};
+
+// ---- Pushmeldingen (Web Push, VAPID) ----
+// Secrets/variabelen nodig: VAPID_PUBLIC (base64url, 65 bytes), VAPID_PRIVATE (base64url, 32 bytes). Optioneel: VAPID_SUB.
+const PB = (buf) => { let s = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const PU = (s) => { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); s += "=".repeat((4 - (s.length % 4)) % 4); return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
+const PCAT = (...a) => { const n = a.reduce((t, x) => t + x.length, 0), o = new Uint8Array(n); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+const PENC = new TextEncoder();
+const PHOSTS = /(\.push\.apple\.com|\.googleapis\.com|\.mozilla\.com|\.notify\.windows\.com)$/i;
+function pushValid(sub) {
+  try {
+    const u = new URL(sub.endpoint);
+    return u.protocol === "https:" && PHOSTS.test(u.hostname) && sub.keys && PU(sub.keys.p256dh).length === 65 && PU(sub.keys.auth).length >= 16 && String(sub.endpoint).length < 1000;
+  } catch (e) { return false; }
+}
+async function vapidAuth(endpoint, env) {
+  const pub = PU(env.VAPID_PUBLIC), d = env.VAPID_PRIVATE;
+  const key = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", d, x: PB(pub.slice(1, 33)), y: PB(pub.slice(33, 65)), ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const head = PB(PENC.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const body = PB(PENC.encode(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.VAPID_SUB || "https://scoreatlas.org" })));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, PENC.encode(head + "." + body));
+  return "vapid t=" + head + "." + body + "." + PB(sig) + ", k=" + env.VAPID_PUBLIC;
+}
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8));
+}
+async function pushEncrypt(sub, text) {
+  const uaPub = PU(sub.keys.p256dh), auth = PU(sub.keys.auth);
+  const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, eph.privateKey, 256));
+  const prk = await hkdf(auth, ecdh, PCAT(PENC.encode("WebPush: info\0"), uaPub, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, prk, PENC.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, prk, PENC.encode("Content-Encoding: nonce\0"), 12);
+  const aes = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, PCAT(PENC.encode(text), new Uint8Array([2]))));
+  return PCAT(salt, new Uint8Array([0, 0, 16, 0, 65]), asPub, ct);
+}
+async function pushSend(sub, payload, env, ttl) {
+  if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return { ok: false, status: 0, err: "VAPID ontbreekt" };
+  try {
+    const body = await pushEncrypt(sub, JSON.stringify(payload));
+    const r = await fetch(sub.endpoint, { method: "POST", headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: String(ttl || 600), Urgency: "high", Authorization: await vapidAuth(sub.endpoint, env) }, body });
+    const t = r.ok ? "" : (await r.text().catch(() => "")).slice(0, 80);
+    return { ok: r.ok, status: r.status, err: t, host: new URL(sub.endpoint).hostname };
+  } catch (e) { return { ok: false, status: 0, err: String(e && e.message || e).slice(0, 80) }; }
+}
+// Doelpunt-controle (cron elke minuut): alleen als er abonnees zijn die iets volgen
+async function pushJob(env) {
+  if (!env.CHAT || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;
+  const st = env.CHAT.get(env.CHAT.idFromName("__push"));
+  const subs = await (await st.fetch("https://chat/push-all")).json();
+  const act = subs.filter((s) => (s.t || []).length || (s.f || []).length);
+  if (!act.length) return;
+  const fx = await apiJ("/fixtures?live=all", env);
+  const prev = await (await st.fetch("https://chat/push-score")).json();
+  const now = {}, send = [];
+  for (const f of fx) {
+    const id = f.fixture.id, h = f.goals.home || 0, a = f.goals.away || 0;
+    now[id] = h + "-" + a;
+    const p = prev[id];
+    if (p === undefined || p === now[id]) continue;
+    const [ph, pa] = p.split("-").map(Number);
+    if (h + a <= ph + pa) continue;
+    const gl = (f.events || []).filter((e) => e.type === "Goal" && !/missed|cancel/i.test(e.detail || ""));
+    const e = gl[gl.length - 1];
+    const hn = f.teams.home.name, an = f.teams.away.name;
+    const pay = { title: "⚽ " + hn + " " + h + "–" + a + " " + an, body: e ? ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "' (" + ((e.team && e.team.name) || "") + ")" : (f.fixture.status.elapsed || "") + "'", tag: "g" + id + "-" + (h + a), url: "/" };
+    for (const s of act) if ((s.f || []).includes(id) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, pay]);
+  }
+  await st.fetch("https://chat/push-score", { method: "POST", body: JSON.stringify(now) });
+  const dead = [];
+  for (let i = 0; i < send.length; i += 10) {
+    await Promise.all(send.slice(i, i + 10).map(async ([s, pay]) => { const r = await pushSend(s.sub, pay, env, 600); if (r.status === 404 || r.status === 410) dead.push(s.sub.endpoint); }));
+  }
+  for (const ep of dead) await st.fetch("https://chat/push-del", { method: "POST", body: JSON.stringify({ endpoint: ep }) });
+}
+Chat.prototype.pushOp = async function (path, req, J) {
+  const S = this.s.storage;
+  const key = async (ep) => "ps:" + [...new Uint8Array(await crypto.subtle.digest("SHA-256", PENC.encode(ep)))].slice(0, 10).map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (path === "/push-all") { const m = await S.list({ prefix: "ps:" }); return J([...m.values()]); }
+  if (path === "/push-score") {
+    if (req.method === "POST") { await S.put("pscore", JSON.parse(await req.text())); return J({ ok: 1 }); }
+    return J((await S.get("pscore")) || {});
+  }
+  const b = JSON.parse(await req.text());
+  if (path === "/push-put") {
+    const k = await key(b.sub.endpoint);
+    if (!(await S.get(k))) { const m = await S.list({ prefix: "ps:", limit: 20001 }); if (m.size > 20000) return J({ error: "vol" }, 507); }
+    await S.put(k, { sub: { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } }, t: (b.t || []).slice(0, 60).map((x) => String(x).slice(0, 60)), f: (b.f || []).slice(0, 150).map(Number).filter((x) => x > 0), l: String(b.l || "").slice(0, 5), ts: Date.now() });
+    return J({ ok: 1 });
+  }
+  if (path === "/push-del") { await S.delete(await key(b.endpoint)); return J({ ok: 1 }); }
+  return J({ error: "Bad request" }, 400);
 };
