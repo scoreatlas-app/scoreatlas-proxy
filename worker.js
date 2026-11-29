@@ -21,8 +21,7 @@ const ttl = p => {
   if (/^\/(teams|leagues|venues|countries|trophies|transfers|sidelined)/.test(p)) return 86400;
   return 180;
 };
-// Gelijktijdige identieke aanvragen delen 1 API-call
-const INF = new Map();
+
 
 // ---- Vooraf ophalen (cron): populaire competities en clubs staan klaar in de cache ----
 const WL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103,119,253,307,262];
@@ -225,11 +224,7 @@ export default {
       }
       return { txt, status: up.status, ok: up.ok && !bad };
     };
-    const fetchFresh = (tries) => {
-      let p = INF.get(path);
-      if (!p) { p = fetchOnce(tries).finally(() => INF.delete(path)); INF.set(path, p); }
-      return p.then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
-    };
+    const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
     const maxStale = dayOff(path) !== null && T <= 60000 ? 600000 : T <= 60000 ? 120000 : 21600000; // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
