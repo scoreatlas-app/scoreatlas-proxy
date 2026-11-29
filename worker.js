@@ -1,15 +1,27 @@
 // ScoreAtlas proxy (Cloudflare Worker)
 // Secret: API_KEY (jouw API-Football key). Optioneel variabele: ALLOW = "https://scoreatlas.org"
 const UP = "https://v3.football.api-sports.io";
-const INFLIGHT = new Map();
-const ttl = p =>
-  p.startsWith("/fixtures") && p.includes("live=") ? 15 :
-  p.startsWith("/fixtures") && (p.includes("status=FT") || p.includes("ids=")) ? 3600 :
-  p.startsWith("/standings") ? 600 :
-  p.startsWith("/fixtures") ? 60 :
-  p.startsWith("/coachs") ? 86400 :
-  p.startsWith("/players/squads") ? 21600 :
-  p.startsWith("/players") ? 3600 : 180;
+// Hoe lang een antwoord als "vers" geldt (seconden). Langer = minder API-verbruik en sneller.
+const dayOff = p => { const m = p.match(/[?&]date=(\d{4}-\d{2}-\d{2})/); if (!m) return null; return Math.round((Date.parse(m[1] + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 864e5); };
+const ttl = p => {
+  if (p.startsWith("/fixtures")) {
+    if (p.includes("live=")) return 15;
+    if (p.includes("status=FT") || p.includes("ids=")) return 3600;
+    const d = dayOff(p);
+    if (d !== null) return d < -1 ? 21600 : d > 1 ? 900 : 60; // gisteren/vandaag/morgen = live, oud = 6 u, verre toekomst = 15 min
+    if (/[?&](last|next)=/.test(p)) return 600;
+    return 60;
+  }
+  if (p.startsWith("/standings")) return 600;
+  if (p.startsWith("/coachs")) return 86400;
+  if (p.startsWith("/players/squads")) return 21600;
+  if (p.startsWith("/players/profiles")) return 86400;
+  if (p.startsWith("/players")) return 10800;
+  if (p.startsWith("/injuries")) return 3600;
+  if (/^\/(teams|leagues|venues|countries|trophies|transfers|sidelined)/.test(p)) return 86400;
+  return 180;
+};
+
 
 // ---- Vooraf ophalen (cron): populaire competities en clubs staan klaar in de cache ----
 const WL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103,119,253,307,262];
@@ -69,7 +81,7 @@ async function refJob(env, k) {
 
 export default {
   async scheduled(ev, env, ctx) {
-    if (ev.cron === "* * * * *") { ctx.waitUntil(pushJob(env)); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) ctx.waitUntil(refJob(env, Math.floor(ev.scheduledTime / 1800000))); return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -187,11 +199,17 @@ export default {
     }
     if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
     if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
+    if (path === "/fixtures?live=all" && env.LIVE) {
+      try {
+        const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last");
+        if (lr.ok) { const lj = await lr.json(); if (lj.t && Date.now() - lj.t < 20000 && lj.txt) return new Response(lj.txt, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } }); }
+      } catch (e) {}
+    }
     const cache = caches.default;
     const key = new Request(UP + path);
     const T = ttl(path) * 1000;
     // Haalt vers antwoord op bij API-Football; bewaart het 6 uur (als "oud" antwoord blijft het bruikbaar)
-    const fetchFresh = async (tries) => {
+    const fetchOnce = async (tries) => {
       let up, txt;
       for (let i = 0; i < tries; i++) {
         up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
@@ -200,27 +218,20 @@ export default {
         if (i < tries - 1) await new Promise(r => setTimeout(r, 700 * (i + 1)));
       }
       const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
-      const r = new Response(txt, { status: up.status, headers: { "content-type": "application/json" } });
       if (up.ok && !bad) {
         const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(Date.now()) } });
         ctx.waitUntil(cache.put(key, st));
       }
-      return { r, ok: up.ok && !bad };
+      return { txt, status: up.status, ok: up.ok && !bad };
     };
-    // Gelijktijdige identieke aanvragen delen één verzoek naar API-Football (scheelt veel bij drukte)
-    const shared = (tries) => {
-      let p = INFLIGHT.get(path);
-      if (!p) { p = fetchFresh(tries).finally(() => INFLIGHT.delete(path)); INFLIGHT.set(path, p); }
-      return p;
-    };
+    const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
-    const maxStale = T <= 60000 ? 120000 : 21600000; // live/wedstrijden: max 2 min oud tonen
+    const maxStale = dayOff(path) !== null && T <= 60000 ? 600000 : T <= 60000 ? 120000 : 21600000; // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
     if (res && age <= maxStale) {
-      if (age > T) ctx.waitUntil(shared(2)); // verouderd: direct tonen, op achtergrond verversen
+      if (age > T) ctx.waitUntil(fetchFresh(2)); // verouderd: direct tonen, op achtergrond verversen
     } else {
-      const f = await shared(2);
-      res = (f.ok || !res) ? f.r.clone() : res; // bij fout/limiet: liever het oude antwoord tonen dan een foutmelding
+      res = (await fetchFresh(3)).r;
     }
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "no-store");
@@ -354,6 +365,7 @@ export class Live {
   }
   all(str) { for (const c of [...this.cl]) this.put(c, str); }
   async fetch(req) {
+    if (new URL(req.url).pathname === "/last") return new Response(JSON.stringify({ t: this.lastT || 0, txt: this.lastTxt || "" }), { headers: { "content-type": "application/json" } });
     const { readable, writable } = new TransformStream();
     const c = { w: writable.getWriter() };
     this.cl.add(c);
@@ -384,6 +396,7 @@ export class Live {
     const j = JSON.parse(txt);
     if (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length)) throw new Error("api");
     const arr = j.response || [];
+    this.lastTxt = txt; this.lastT = Date.now();
     this.empty = !arr.length;
     const nx = new Map(), ch = [], mn = {};
     for (const f of arr) {
@@ -469,7 +482,11 @@ async function pushJob(env) {
   const subs = await (await st.fetch("https://chat/push-all")).json();
   const act = subs.filter((s) => (s.t || []).length || (s.f || []).length);
   if (!act.length) return;
-  const fx = await apiJ("/fixtures?live=all", env);
+  let fx = null;
+  if (env.LIVE) {
+    try { const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last"); const lj = await lr.json(); if (lj.t && Date.now() - lj.t < 70000 && lj.txt) fx = JSON.parse(lj.txt).response || null; } catch (e) { fx = null; }
+  }
+  if (!fx) fx = await apiJ("/fixtures?live=all", env);
   const prev = await (await st.fetch("https://chat/push-score")).json();
   const now = {}, send = [];
   for (const f of fx) {
