@@ -1,6 +1,7 @@
 // ScoreAtlas proxy (Cloudflare Worker)
 // Secret: API_KEY (jouw API-Football key). Optioneel variabele: ALLOW = "https://scoreatlas.org"
 const UP = "https://v3.football.api-sports.io";
+const INFLIGHT = new Map();
 const ttl = p =>
   p.startsWith("/fixtures") && p.includes("live=") ? 15 :
   p.startsWith("/fixtures") && (p.includes("status=FT") || p.includes("ids=")) ? 3600 :
@@ -206,14 +207,20 @@ export default {
       }
       return { r, ok: up.ok && !bad };
     };
+    // Gelijktijdige identieke aanvragen delen één verzoek naar API-Football (scheelt veel bij drukte)
+    const shared = (tries) => {
+      let p = INFLIGHT.get(path);
+      if (!p) { p = fetchFresh(tries).finally(() => INFLIGHT.delete(path)); INFLIGHT.set(path, p); }
+      return p;
+    };
     let res = await cache.match(key);
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
     const maxStale = T <= 60000 ? 120000 : 21600000; // live/wedstrijden: max 2 min oud tonen
     if (res && age <= maxStale) {
-      if (age > T) ctx.waitUntil(fetchFresh(2)); // verouderd: direct tonen, op achtergrond verversen
+      if (age > T) ctx.waitUntil(shared(2)); // verouderd: direct tonen, op achtergrond verversen
     } else {
-      const f = await fetchFresh(2);
-      res = (f.ok || !res) ? f.r : res; // bij fout/limiet: liever het oude antwoord tonen dan een foutmelding
+      const f = await shared(2);
+      res = (f.ok || !res) ? f.r.clone() : res; // bij fout/limiet: liever het oude antwoord tonen dan een foutmelding
     }
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "no-store");
