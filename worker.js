@@ -178,6 +178,29 @@ export default {
       out.headers.set("Cache-Control", "no-store");
       return out;
     }
+    if (u.pathname === "/feedback") {
+      // Feedback van bezoekers (sterren + tekst). Lezen: /feedback?key=JOUW_ADMIN_CODE
+      if (!env.CHAT) return new Response("Niet beschikbaar", { status: 501, headers: cors });
+      const st = env.CHAT.get(env.CHAT.idFromName("__fb"));
+      if (req.method === "POST") {
+        if (!ok) return new Response("Forbidden", { status: 403, headers: cors });
+        const t = await req.text(); if (t.length > 4000) return new Response("Too large", { status: 413, headers: cors });
+        const r = await st.fetch("https://chat/fb-put?ip=" + encodeURIComponent(req.headers.get("cf-connecting-ip") || "") + "&c=" + encodeURIComponent((req.cf && req.cf.country) || ""), { method: "POST", body: t });
+        return new Response(r.body, { status: r.status, headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
+      }
+      if (req.method === "GET") {
+        if (!env.ADMIN || u.searchParams.get("key") !== env.ADMIN) return new Response("Forbidden", { status: 403 });
+        const r = await st.fetch("https://chat/fb-list");
+        const L = await r.json();
+        const esc = x => String(x == null ? "" : x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        const avg = L.length ? (L.reduce((a, x) => a + x.r, 0) / L.length).toFixed(1) : "–";
+        const cnt = [5, 4, 3, 2, 1].map(n => n + "★ " + L.filter(x => x.r === n).length).join(" · ");
+        const rows = L.slice().reverse().map(x => `<div style="background:#fff;border-radius:12px;padding:12px 14px;margin:0 0 10px;box-shadow:0 1px 4px #0001"><div style="color:#f5b301;font-size:20px">${"★".repeat(x.r)}<span style="color:#ccd">${"★".repeat(5 - x.r)}</span></div><div style="margin:6px 0;white-space:pre-wrap">${esc(x.txt) || "<i style=color:#999>(yazı yok)</i>"}</div><div style="color:#789;font-size:13px">${new Date(x.t).toLocaleString("tr-TR", { timeZone: "Europe/Amsterdam" })} · ${esc(x.l)} · ${esc(x.c)} · ${esc(x.v)} · ${esc(x.u)}</div></div>`).join("");
+        const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Geri bildirim</title><body style="font:16px -apple-system,system-ui,sans-serif;margin:0;padding:20px;background:#f3f8f4;color:#0b2b17"><h1 style="font-size:22px;margin:0 0 4px">ScoreAtlas geri bildirimleri</h1><p style="margin:0 0 16px;color:#567">${L.length} yorum · ortalama ${avg}★<br>${cnt}</p>${rows || "<p>Henüz geri bildirim yok.</p>"}`;
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+      }
+      return new Response("Method", { status: 405, headers: cors });
+    }
     if (u.pathname.startsWith("/push/")) {
       const JJ = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
       if (!ok || req.method !== "POST") return new Response("Forbidden", { status: 403, headers: cors });
@@ -249,6 +272,7 @@ export class Chat {
     if (u.pathname === "/online") return this.online(ip, J);
     if (u.pathname === "/am") return this.am(req, ip, J);
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
+    if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
@@ -526,4 +550,20 @@ Chat.prototype.pushOp = async function (path, req, J) {
   }
   if (path === "/push-del") { await S.delete(await key(b.endpoint)); return J({ ok: 1 }); }
   return J({ error: "Bad request" }, 400);
+};
+
+// ---- Feedback (kamer "__fb"): max 2000 reacties, max 5 per IP per dag ----
+Chat.prototype.fb = async function (path, req, ip, u, J) {
+  const st = this.s.storage;
+  if (path === "/fb-list") return J((await st.get("fb")) || []);
+  if (path !== "/fb-put") return J({ error: "Bad request" }, 400);
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return J({ error: "Bad request" }, 400); }
+  const r = Math.round(+b.r); if (!(r >= 1 && r <= 5)) return J({ error: "Bad rating" }, 400);
+  const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, " ").trim().slice(0, n);
+  const day = new Date().toISOString().slice(0, 10), dk = "fbrl:" + day + ":" + ip, n = (await st.get(dk)) || 0;
+  if (n >= 5) return J({ error: "limit" }, 429);
+  const L = (await st.get("fb")) || [];
+  L.push({ r, txt: clean(b.txt, 1000), l: clean(b.l, 5), v: clean(b.v, 20), u: clean(b.u, 120), ua: clean(b.ua, 160), c: clean(u.searchParams.get("c"), 3), t: Date.now() });
+  await st.put("fb", L.slice(-2000)); await st.put(dk, n + 1);
+  return J({ ok: 1 });
 };
