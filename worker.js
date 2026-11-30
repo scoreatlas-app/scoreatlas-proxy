@@ -210,7 +210,7 @@ export default {
       if (!sub || !sub.endpoint || !pushValid(sub)) return JJ({ error: "Ongeldige aanmelding" }, 400);
       const st = env.CHAT.get(env.CHAT.idFromName("__push"));
       if (u.pathname === "/push/sub") {
-        const r = await st.fetch("https://chat/push-put", { method: "POST", body: JSON.stringify({ sub, t: b.t, f: b.f, l: b.l }) });
+        const r = await st.fetch("https://chat/push-put", { method: "POST", body: JSON.stringify({ sub, t: b.t, f: b.f, l: b.l, n: b.n }) });
         return JJ(await r.json(), r.status);
       }
       if (u.pathname === "/push/unsub") { await st.fetch("https://chat/push-del", { method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }) }); return JJ({ ok: 1 }); }
@@ -524,9 +524,10 @@ async function pushJob(env) {
     const e = gl[gl.length - 1];
     const hn = f.teams.home.name, an = f.teams.away.name;
     const pay = { title: "⚽ " + hn + " " + h + "–" + a + " " + an, body: e ? ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "' (" + ((e.team && e.team.name) || "") + ")" : (f.fixture.status.elapsed || "") + "'", tag: "g" + id + "-" + (h + a), url: "/" };
-    for (const s of act) if ((s.f || []).includes(id) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, pay]);
+    for (const s of act) if (((s.f || []).includes(id) && pmask(s, id, 8)) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, pay]);
   }
   await st.fetch("https://chat/push-score", { method: "POST", body: JSON.stringify(now) });
+  try { await pushEvents(env, st, fx, act, send); } catch (e) {}
   const dead = [];
   for (let i = 0; i < send.length; i += 10) {
     await Promise.all(send.slice(i, i + 10).map(async ([s, pay]) => { const r = await pushSend(s.sub, pay, env, 600); if (r.status === 404 || r.status === 410) dead.push(s.sub.endpoint); }));
@@ -541,12 +542,17 @@ Chat.prototype.pushOp = async function (path, req, J) {
     if (req.method === "POST") { await S.put("pscore", JSON.parse(await req.text())); return J({ ok: 1 }); }
     return J((await S.get("pscore")) || {});
   }
+  if (path === "/push-ev" && req.method !== "POST") return J((await S.get("pev")) || {});
   const b = JSON.parse(await req.text());
   if (path === "/push-put") {
     const k = await key(b.sub.endpoint);
     if (!(await S.get(k))) { const m = await S.list({ prefix: "ps:", limit: 20001 }); if (m.size > 20000) return J({ error: "vol" }, 507); }
-    await S.put(k, { sub: { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } }, t: (b.t || []).slice(0, 60).map((x) => String(x).slice(0, 60)), f: (b.f || []).slice(0, 150).map(Number).filter((x) => x > 0), l: String(b.l || "").slice(0, 5), ts: Date.now() });
+    await S.put(k, { sub: { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } }, t: (b.t || []).slice(0, 60).map((x) => String(x).slice(0, 60)), f: (b.f || []).slice(0, 150).map(Number).filter((x) => x > 0), l: String(b.l || "").slice(0, 5), n: pclean(b.n), ts: Date.now() });
     return J({ ok: 1 });
+  }
+  if (path === "/push-ev") {
+    if (req.method === "POST") { await S.put("pev", b); return J({ ok: 1 }); }
+    return J((await S.get("pev")) || {});
   }
   if (path === "/push-del") { await S.delete(await key(b.endpoint)); return J({ ok: 1 }); }
   return J({ error: "Bad request" }, 400);
@@ -567,3 +573,53 @@ Chat.prototype.fb = async function (path, req, ip, u, J) {
   await st.put("fb", L.slice(-2000)); await st.put(dk, n + 1);
   return J({ ok: 1 });
 };
+
+// ---- v119: meldingen per wedstrijd (zoals Mackolik): start, rust, einde, penalty, rode kaart ----
+// Bits: 1 start · 2 rust · 4 einde · 8 doelpunt · 16 penalty · 32 rode kaart. Geen instelling = alleen doelpunten (oude gedrag).
+function pclean(n) { const o = {}; if (n && typeof n === "object") for (const k of Object.keys(n).slice(0, 150)) { const id = +k, v = +n[k]; if (id > 0 && v >= 0 && v < 64) o[id] = v; } return o; }
+function pmask(s, id, bit) { const m = s.n && s.n[id]; return m == null ? bit === 8 : !!(m & bit); }
+const PTX = {
+  tr: { st: "▶️ Maç başladı", ht: "⏸️ İlk yarı bitti", ft: "🏁 Maç sonucu", rc: "🟥 Kırmızı kart", pg: "🎯 Penaltı golü", pm: "❌ Kaçan penaltı" },
+  nl: { st: "▶️ Aftrap", ht: "⏸️ Rust", ft: "🏁 Einde wedstrijd", rc: "🟥 Rode kaart", pg: "🎯 Penalty benut", pm: "❌ Penalty gemist" },
+  en: { st: "▶️ Kick-off", ht: "⏸️ Half-time", ft: "🏁 Full-time", rc: "🟥 Red card", pg: "🎯 Penalty scored", pm: "❌ Penalty missed" }
+};
+async function pushEvents(env, st, fx, act, send) {
+  const want = act.filter(s => s.n && Object.keys(s.n).length);
+  if (!want.length) return;
+  const ids = new Set(); for (const s of want) for (const k of Object.keys(s.n)) if (s.n[k] & 55) ids.add(+k);
+  if (!ids.size) return;
+  const prev = await (await st.fetch("https://chat/push-ev")).json(), nx = {}, out = [], nowT = Date.now();
+  const add = (id, kind, bit, title, body, tag) => { for (const s of want) if (s.n[id] != null && (s.n[id] & bit)) { const T = PTX[s.l] || PTX[{ us: "en", uk: "en" }[s.l]] || PTX.en; send.push([s, { title: T[kind] + " · " + title, body, tag, url: "/" }]); } };
+  const seen = new Set();
+  for (const f of fx) {
+    const id = f.fixture.id; if (!ids.has(id)) continue; seen.add(id);
+    const sh = (f.fixture.status || {}).short, el = (f.fixture.status || {}).elapsed || 0, h = f.goals.home || 0, a = f.goals.away || 0;
+    const hn = f.teams.home.name, an = f.teams.away.name, title = hn + " " + h + "–" + a + " " + an;
+    const ev = f.events || [];
+    const reds = ev.filter(e => e.type === "Card" && /red|second yellow/i.test(e.detail || ""));
+    const pens = ev.filter(e => /penalty/i.test(e.detail || "") && !/shootout/i.test(e.comments || "") && (e.type === "Goal" || /missed/i.test(e.detail || "")));
+    const p = prev[id];
+    if (!p) { if (sh === "1H" && el <= 10) add(id, "st", 1, title, el + "'", "s" + id); }
+    else {
+      if (sh === "HT" && p.st !== "HT") add(id, "ht", 2, title, "45'", "h" + id);
+      for (const e of reds.slice(p.rc || 0)) add(id, "rc", 32, title, ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "' (" + ((e.team && e.team.name) || "") + ")", "r" + id + "-" + reds.indexOf(e));
+      for (const e of pens.slice(p.pc || 0)) { const miss = /missed/i.test(e.detail || ""); for (const s of want) if (s.n[id] != null && (s.n[id] & 16) && (miss || !(s.n[id] & 8))) { const T = PTX[s.l] || PTX[{ us: "en", uk: "en" }[s.l]] || PTX.en; send.push([s, { title: T[miss ? "pm" : "pg"] + " · " + title, body: ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "'", tag: "p" + id + "-" + pens.indexOf(e), url: "/" }]); } }
+    }
+    nx[id] = { st: sh, rc: reds.length, pc: pens.length, t: nowT };
+  }
+  // Niet meer live: einde wedstrijd controleren
+  const gone = Object.keys(prev).map(Number).filter(id => !seen.has(id) && ids.has(id) && nowT - (prev[id].t || 0) < 3 * 36e5);
+  if (gone.length) {
+    let res = [];
+    try { res = await apiJ("/fixtures?ids=" + gone.slice(0, 20).join("-"), env); } catch (e) { res = null; }
+    const fin = new Set();
+    for (const f of res || []) {
+      const id = f.fixture.id, sh = (f.fixture.status || {}).short;
+      if (/^(FT|AET|PEN)$/.test(sh)) { fin.add(id); add(id, "ft", 4, f.teams.home.name + " " + (f.goals.home || 0) + "–" + (f.goals.away || 0) + " " + f.teams.away.name, sh === "FT" ? "90'" : sh, "f" + id); }
+      else if (/^(PST|CANC|ABD|AWD|WO)$/.test(sh)) fin.add(id);
+    }
+    for (const id of gone) if (!fin.has(id) && res !== null && !(res || []).length) fin.add(id);
+    for (const id of gone) if (!fin.has(id)) nx[id] = prev[id];
+  }
+  await st.fetch("https://chat/push-ev", { method: "POST", body: JSON.stringify(nx) });
+}
