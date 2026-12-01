@@ -55,6 +55,29 @@ async function hlFeed(h) {
   const v = [...x.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(e => ({ v: (e[1].match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1], t: (e[1].match(/<title>([^<]*)<\/title>/) || [])[1] || "", p: Date.parse((e[1].match(/<published>([^<]*)<\/published>/) || [])[1] || "") || 0 })).filter(e => e.v).map(e => ({ ...e, t: e.t.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">") }));
   return { h, id, c: an.replace(/&amp;/g, "&"), v };
 }
+
+const hlAge = t => { const m = String(t || "").match(/(\d+)\s*(second|minute|hour|day|week|month|year)/); if (!m) return -1; return +m[1] * { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 }[m[2]] * 1000; };
+function hlWalk(o, out) { if (!o || typeof o !== "object") return; if (o.videoRenderer && o.videoRenderer.videoId) { const v = o.videoRenderer, ow = ((v.ownerText || v.longBylineText || {}).runs || [])[0] || {}; out.push({ v: v.videoId, t: ((v.title || {}).runs || []).map(r => r.text).join("") || (v.title || {}).simpleText || "", c: ow.text || "", cid: (((ow.navigationEndpoint || {}).browseEndpoint) || {}).browseId || "", age: hlAge((v.publishedTimeText || {}).simpleText) }); return; } for (const k in o) hlWalk(o[k], out); }
+async function hlSearch(qs) {
+  const x = await hlGet("https://www.youtube.com/results?hl=en&gl=US&search_query=" + encodeURIComponent(qs), 1800);
+  const i = x.indexOf("ytInitialData = "); if (i < 0) return [];
+  const j = x.indexOf(";</script>", i); let d; try { d = JSON.parse(x.slice(i + 16, j)); } catch (e) { return []; }
+  const out = []; hlWalk(d, out); return out;
+}
+async function hlFind2(q) {
+  const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean), ok = new Map();
+  for (const h of hs) { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} }
+  if (!ok.size) return null;
+  const tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
+  let L = []; try { L = await hlSearch(q.h + " " + q.a + (tr ? " özet" : " highlights")); } catch (e) {}
+  for (const e of L) {
+    if (!ok.has(e.cid)) continue;
+    const t = hlN(e.t); if (!HLW.test(t) || !hlTeam(q.h, t) || !hlTeam(q.a, t)) continue;
+    if (mAge && e.age >= 0 && (e.age > mAge + 86400e3 || e.age < mAge - 5 * 86400e3)) continue;
+    return { v: e.v, t: e.t, c: e.c };
+  }
+  return null;
+}
 async function hlFind(q) {
   const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean);
   for (const h of hs) {
@@ -249,12 +272,12 @@ export default {
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
       const H = { ...cors, "content-type": "application/json" };
-      if (u.searchParams.get("dg")) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
+      const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
       const ck = new Request("https://hlcache.scoreatlas/fx/" + q.id), c = caches.default, hit = await c.match(ck);
       if (hit) return new Response(hit.body, { headers: { ...H, "Cache-Control": "public, max-age=600" } });
-      let r = null; try { r = await hlFind(q); } catch (e) {}
+      let r = null; try { r = await hlFind(q); } catch (e) {} if (!r) { try { r = await hlFind2(q); } catch (e) {} }
       const body = JSON.stringify(r || {});
       ctx.waitUntil(c.put(ck, new Response(body, { headers: { "Cache-Control": "public, max-age=" + (r ? 604800 : 1200) } })));
       return new Response(body, { headers: { ...H, "Cache-Control": "public, max-age=" + (r ? 3600 : 600) } });
