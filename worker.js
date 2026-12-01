@@ -284,6 +284,16 @@ export default {
       ctx.waitUntil(c.put(ck, new Response(body, { headers: { "Cache-Control": "public, max-age=" + (r ? 604800 : 1200) } })));
       return new Response(body, { headers: { ...H, "Cache-Control": "public, max-age=" + (r ? 3600 : 600) } });
     }
+    if (u.pathname === "/src") {
+      // Ziyaretçi kaynağı: elk apparaat telt 1x per dag (de site stuurt alleen een korte code, geen persoonsgegevens)
+      const H = { ...cors, "content-type": "application/json" };
+      if (req.method !== "POST" || !env.CHAT) return new Response("{}", { headers: H });
+      let b = {}; try { b = JSON.parse((await req.text()).slice(0, 200)); } catch (e) {}
+      const k = String(b.s || "");
+      if (!/^(x|ig|fb|tt|yt|wa|tg|rd|li|google|search|push|app|direct|other)$/.test(k)) return new Response("{}", { headers: H });
+      ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-add?s=" + k));
+      return new Response('{"ok":1}', { headers: H });
+    }
     if (u.pathname === "/scout") {
       // Scout: jonge talenten (max. 21 jaar) uit topcompetities, berekend uit seizoensstatistieken
       if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
@@ -324,6 +334,7 @@ export default {
       let b = {}; try { b = JSON.parse(t || "{}"); } catch (e) {}
       if (b.a !== "img" && t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
       if (b.a === "login") return new Response('{"ok":1}', { headers: JH });
+      if (b.a === "src") { const r = await env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-get?d=" + (+b.d || 1)); return new Response(r.body, { headers: JH }); }
       if (b.a === "fb") { const r = await env.CHAT.get(env.CHAT.idFromName("__fb")).fetch("https://chat/fb-list"); return new Response(r.body, { headers: JH }); }
       const r = await ns.fetch("https://chat/nw-op", { method: "POST", body: t });
       return new Response(r.body, { status: r.status, headers: JH });
@@ -400,6 +411,8 @@ export class Chat {
     if (u.pathname === "/am") return this.am(req, ip, J);
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
+    if (u.pathname === "/src-add") { const k = u.searchParams.get("s") || "", d = new Date().toISOString().slice(0, 10); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = (o[k] || 0) + 1; await this.s.storage.put("d:" + d, o); return J({ ok: 1 }); }
+    if (u.pathname === "/src-get") { const n = Math.min(90, Math.max(1, +u.searchParams.get("d") || 1)), out = {}, days = []; for (let i = 0; i < n; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10); days.push(d); const o = (await this.s.storage.get("d:" + d)) || {}; for (const k in o) out[k] = (out[k] || 0) + o[k]; } return J({ n, from: days[days.length - 1], to: days[0], s: out }); }
     if (u.pathname.startsWith("/nw-")) return this.nw(u.pathname, req, J);
     if (u.pathname === "/sc-put") { const b = JSON.parse(await req.text()); if (b.keep) { const o = (await this.s.storage.get("s:" + b.id)) || { id: b.id, rows: [] }; o.t = b.t; o.err = b.err || ""; await this.s.storage.put("s:" + b.id, o); } else await this.s.storage.put("s:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/sc-pg") { if (req.method === "POST") { const t = await req.text(); if (t === "null") await this.s.storage.delete("pg"); else await this.s.storage.put("pg", JSON.parse(t)); return J({ ok: 1 }); } return J((await this.s.storage.get("pg")) || null); }
@@ -801,13 +814,13 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 .r{display:flex;gap:10px}.r>div{flex:1}button{border:0;border-radius:24px;padding:12px 20px;font:inherit;font-weight:800;cursor:pointer}.p{background:#16a24a;color:#fff;width:100%;margin-top:14px;font-size:17px}
 .g{background:#eef3f0;color:#123}.d{background:#fde8e8;color:#b42318}.it{border-top:1px solid #e6eee9;padding:12px 0}.it:first-child{border:0}.it b{display:block;font-size:16px}.it small{color:#6b7a72}.it .r{margin-top:8px}.it button{padding:8px 14px;font-size:14px}
 #msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b2b17;color:#fff;padding:10px 18px;border-radius:20px;display:none;z-index:9}.n{font-size:13px;color:#6b7a72;margin-top:4px}
-.tabs{display:flex;gap:8px;margin:0 0 14px}.tabs button{flex:1;background:#fff;color:#123;box-shadow:0 1px 4px #0001}.tabs button.on{background:#16a24a;color:#fff}
+.tabs{display:flex;gap:8px;margin:0 0 14px}.tabs button{flex:1;background:#fff;color:#123;box-shadow:0 1px 4px #0001}.tabs button.on{background:#16a24a;color:#fff}.sd{display:flex;gap:8px;margin:12px 0 6px}.sd button{flex:1;background:#fff;color:#123;box-shadow:0 1px 4px #0001}.sd button.on{background:#16a24a;color:#fff}.sr{margin:12px 0}.srh{display:flex;justify-content:space-between;gap:8px;font-size:16px}.srh span{font-weight:700;white-space:nowrap}.srb{height:10px;border-radius:99px;background:#e8efe9;margin-top:6px;overflow:hidden}.srb i{display:block;height:100%;border-radius:99px;background:#16a24a}
 .lg{max-width:380px;margin:60px auto;text-align:center}.lg h1{font-size:22px}.ck{display:flex;align-items:center;gap:8px;justify-content:center;margin:12px 0 0;font-size:14px;color:#456}.ck input{width:auto}
 .st{color:#f5b301;font-size:20px}.st span{color:#ccd}</style>
 <div id="login" style="display:none"><div class="lg c"><div style="font-size:44px">🔒</div><h1>ScoreAtlas paneli</h1><p class="n">Devam etmek için şifreni gir.</p>
 <input id="pw" type="password" autocomplete="current-password" placeholder="Şifre"><label class="ck"><input type="checkbox" id="rm" checked> Bu cihazda beni hatırla</label><button class="p" id="lgb">Giriş yap</button></div></div>
 <div id="app" style="display:none"><header><b>✍️ ScoreAtlas paneli</b><button id="out">Çıkış</button></header><main>
-<div class="tabs"><button class="on" data-tab="nw">📰 Haberler</button><button data-tab="fb">⭐ Yorumlar</button></div>
+<div class="tabs"><button class="on" data-tab="nw">📰 Haberler</button><button data-tab="fb">⭐ Yorumlar</button><button data-tab="src">📊 Kaynaklar</button></div>
 <div id="tnw"><div class="c"><b id="fh" style="font-size:18px">Yeni haber</b>
 <label>Başlık</label><input id="t" maxlength="160" placeholder="Örn: Fenerbahçe'de transfer hareketliliği">
 <label>Metin</label><textarea id="b" maxlength="6000" placeholder="Haberi buraya yaz. Paragraflar arasında boş satır bırak."></textarea><div class="n"><span id="cnt">0</span> / 6000</div>
@@ -816,6 +829,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <label>Kapak görseli (isteğe bağlı)</label><input type="file" id="imf" accept="image/*"><div id="imp" style="display:none;margin-top:8px;position:relative"><img id="imv" style="width:100%;border-radius:12px;display:block"><button class="d" id="imx" type="button" style="position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px">✕ Kaldır</button></div>
 <button class="p" id="pub">🚀 Yayınla</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Vazgeç</button></div>
 <div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></div>
+<div id="tsrc" style="display:none"><div class="c"><b style="font-size:18px">Ziyaretçiler nereden geliyor?</b><p class="n">Siteye ilk girişte sayılır (aynı kişi aynı gün 1 kez). Linklerde ?k=x / ?k=ig / ?k=fb kullanırsan uygulamalardan gelenler de doğru sayılır.</p><div class="sd"><button class="on" data-sd="1">Bugün</button><button data-sd="7">7 gün</button><button data-sd="30">30 gün</button></div><p class="n" id="srt"></p><div id="srl"><p class="n">Yükleniyor…</p></div></div></div>
 <div id="tfb" style="display:none"><div class="c"><b style="font-size:18px">Ziyaretçi yorumları</b><p class="n" id="fbs"></p><div id="fbl"><p class="n">Yükleniyor…</p></div></div></div>
 </main></div><div id="msg"></div>
 <script>
@@ -834,7 +848,10 @@ const dt=t=>new Date(t).toLocaleString("tr-TR",{timeZone:"Europe/Amsterdam"});
 async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+(x.img?'🖼️ ':'')+dt(x.ts)+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 async function loadFb(){try{const L=await op({a:"fb"});const avg=L.length?(L.reduce((a,x)=>a+x.r,0)/L.length).toFixed(1):"–";$("fbs").textContent=L.length+" yorum · ortalama "+avg+"★";
 $("fbl").innerHTML=L.length?L.slice().reverse().map(x=>'<div class="it"><div class="st">'+"★".repeat(x.r)+'<span>'+"★".repeat(5-x.r)+'</span></div><div style="margin:4px 0;white-space:pre-wrap">'+(esc(x.txt)||'<i class="n">(yazı yok)</i>')+'</div><small>'+dt(x.t)+' · '+esc(x.l)+' · '+esc(x.c)+'</small></div>').join(""):'<p class="n">Henüz yorum yok.</p>'}catch(e){$("fbl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
-document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;document.querySelectorAll("[data-tab]").forEach(z=>z.classList.toggle("on",z==b));$("tnw").style.display=b.dataset.tab=="nw"?"block":"none";$("tfb").style.display=b.dataset.tab=="fb"?"block":"none";if(b.dataset.tab=="fb")loadFb()};
+document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;document.querySelectorAll("[data-tab]").forEach(z=>z.classList.toggle("on",z==b));$("tnw").style.display=b.dataset.tab=="nw"?"block":"none";$("tfb").style.display=b.dataset.tab=="fb"?"block":"none";$("tsrc").style.display=b.dataset.tab=="src"?"block":"none";if(b.dataset.tab=="fb")loadFb();if(b.dataset.tab=="src")loadSrc()};
+const SRN={x:"𝕏 X (Twitter)",ig:"📸 Instagram",fb:"📘 Facebook",tt:"🎵 TikTok",yt:"▶️ YouTube",wa:"💬 WhatsApp",tg:"✈️ Telegram",rd:"👽 Reddit",li:"💼 LinkedIn",google:"🔎 Google",search:"🔍 Diğer arama motorları",push:"🔔 Bildirimden",app:"📱 Ana ekrandaki uygulama",direct:"🔗 Doğrudan",other:"🌐 Diğer siteler"};let SRD=1;
+async function loadSrc(){$("srl").innerHTML='<p class="n">Yükleniyor…</p>';try{const j=await op({a:"src",d:SRD});const E=Object.entries(j.s||{}).sort((a,b)=>b[1]-a[1]),T=E.reduce((a,x)=>a+x[1],0);$("srt").textContent="Toplam "+T+" ziyaretçi";$("srl").innerHTML=T?E.map(([k,v])=>{const p=Math.round(v/T*100);return'<div class="sr"><div class="srh"><b>'+(SRN[k]||esc(k))+'</b><span>'+v+' · %'+p+'</span></div><div class="srb"><i style="width:'+Math.max(2,p)+'%"></i></div></div>'}).join(""):'<p class="n">Henüz veri yok. Ziyaretçiler geldikçe burada görünecek.</p>'}catch(e){$("srl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
+document.querySelector(".sd").onclick=e=>{const b=e.target.closest("[data-sd]");if(!b)return;document.querySelectorAll("[data-sd]").forEach(z=>z.classList.toggle("on",z==b));SRD=+b.dataset.sd;loadSrc()};
 function setImg(id,src){IMG=id||"";$("imp").style.display=src?"block":"none";$("imv").src=src||"";if(!src)$("imf").value=""}
 $("imf").onchange=async()=>{const f=$("imf").files[0];if(!f)return;try{const bm=await createImageBitmap(f),w=Math.min(1080,bm.width),h=Math.round(bm.height*w/bm.width),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(bm,0,0,w,h);let q=.85,d=c.toDataURL("image/jpeg",q);while(d.length>1500000&&q>.4){q-=.1;d=c.toDataURL("image/jpeg",q)}IMD=d;setImg("",d);IMG="new"}catch(e){msg("Görsel okunamadı")}};
 $("imx").onclick=()=>{IMD="";setImg("","")};
