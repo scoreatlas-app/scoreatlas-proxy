@@ -478,7 +478,7 @@ export class Live {
     const nx = new Map(), ch = [], mn = {};
     for (const f of arr) {
       const id = f.fixture.id, st = f.fixture.status || {};
-      mn[id] = st.elapsed;
+      mn[id] = st.elapsed; if (st.extra) mn["x" + id] = st.extra;
       const sg = [f.goals.home, f.goals.away, st.short, (f.events || []).map(e => (e.time && e.time.elapsed) + e.type + e.detail + (e.player && e.player.id)).join("|")].join("~");
       nx.set(id, sg);
       if (this.ready && this.sig.get(id) !== sg) ch.push(f);
