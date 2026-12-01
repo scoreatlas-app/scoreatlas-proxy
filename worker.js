@@ -208,17 +208,26 @@ export default {
       return new Response(r.body, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=30" } });
     }
     if (u.pathname === "/haber-yaz") {
-      // Beheerpaneel om zelf nieuws te schrijven. Alleen met de ADMIN-code.
-      const H = { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
-      if (!env.ADMIN || u.searchParams.get("key") !== env.ADMIN) return new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="font:18px -apple-system,system-ui,sans-serif;padding:28px;background:#f3f8f4;color:#0b2b17"><h1 style="font-size:22px">🔒 Haber paneli</h1><p>Linkin sonuna kodunu ekle: <b>/haber-yaz?key=KODUN</b></p>`, { status: 403, headers: H });
-      if (!env.CHAT) return new Response("Opslag niet beschikbaar", { status: 501 });
-      const st = env.CHAT.get(env.CHAT.idFromName("__news"));
-      if (req.method === "POST") {
-        const t = await req.text(); if (t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413 });
-        const r = await st.fetch("https://chat/nw-op", { method: "POST", body: t });
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
+      // Beheerpaneel (nieuws schrijven + feedback lezen). Inloggen met wachtwoord (= ADMIN), niet meer via de link.
+      const H = { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+      if (req.method === "GET") return new Response(NEWS_PANEL, { headers: H });
+      const JH = { "content-type": "application/json", "Cache-Control": "no-store" };
+      if (req.method !== "POST") return new Response("Method", { status: 405 });
+      if (!env.CHAT || !env.ADMIN) return new Response('{"error":"ADMIN-code ontbreekt in Cloudflare"}', { status: 501, headers: JH });
+      const ip = req.headers.get("cf-connecting-ip") || "";
+      const ns = env.CHAT.get(env.CHAT.idFromName("__news"));
+      const bad = await (await ns.fetch("https://chat/nw-bad?ip=" + encodeURIComponent(ip))).json();
+      if (bad.n >= 8) return new Response('{"error":"Çok fazla hatalı deneme. 1 saat sonra tekrar dene."}', { status: 429, headers: JH });
+      if ((req.headers.get("x-key") || "") !== env.ADMIN) {
+        await ns.fetch("https://chat/nw-bad?ip=" + encodeURIComponent(ip), { method: "POST" });
+        return new Response('{"error":"Şifre yanlış"}', { status: 403, headers: JH });
       }
-      return new Response(NEWS_PANEL, { headers: H });
+      const t = await req.text(); if (t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
+      let b = {}; try { b = JSON.parse(t || "{}"); } catch (e) {}
+      if (b.a === "login") return new Response('{"ok":1}', { headers: JH });
+      if (b.a === "fb") { const r = await env.CHAT.get(env.CHAT.idFromName("__fb")).fetch("https://chat/fb-list"); return new Response(r.body, { headers: JH }); }
+      const r = await ns.fetch("https://chat/nw-op", { method: "POST", body: t });
+      return new Response(r.body, { status: r.status, headers: JH });
     }
     if (u.pathname.startsWith("/push/")) {
       const JJ = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
@@ -543,8 +552,10 @@ async function pushJob(env) {
     const gl = (f.events || []).filter((e) => e.type === "Goal" && !/missed|cancel/i.test(e.detail || ""));
     const e = gl[gl.length - 1];
     const hn = f.teams.home.name, an = f.teams.away.name;
-    const pay = { title: "⚽ " + hn + " " + h + "–" + a + " " + an, body: e ? ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "' (" + ((e.team && e.team.name) || "") + ")" : (f.fixture.status.elapsed || "") + "'", tag: "g" + id + "-" + (h + a), url: "/" };
-    for (const s of act) if (((s.f || []).includes(id) && pmask(s, id, 8)) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, pay]);
+    const gt = e && e.team ? (e.team.id === f.teams.home.id ? f.teams.home : f.teams.away) : null;
+    const mk = s => { const T = ptx2(s.l); const who = e ? ((e.player && e.player.name) || "") + " " + pmin(e) + (/own/i.test(e.detail || "") ? " (" + T.og + ")" : /penalty/i.test(e.detail || "") ? " (" + T.pen + ")" : "") + (e.assist && e.assist.name ? "  ·  🅰️ " + e.assist.name : "") : (f.fixture.status.elapsed || "") + "'";
+      return { title: "⚽ " + T.goal + "! " + (gt ? gt.name : ""), body: pscore(f) + "\n👟 " + who + "\n🏆 " + f.league.name, icon: (gt && gt.logo) || "", tag: "g" + id + "-" + (h + a), url: "/?m=" + id }; };
+    for (const s of act) if (((s.f || []).includes(id) && pmask(s, id, 8)) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, mk(s)]);
   }
   await st.fetch("https://chat/push-score", { method: "POST", body: JSON.stringify(now) });
   try { await pushEvents(env, st, fx, act, send); } catch (e) {}
@@ -609,7 +620,7 @@ async function pushEvents(env, st, fx, act, send) {
   const ids = new Set(); for (const s of want) for (const k of Object.keys(s.n)) if (s.n[k] & 55) ids.add(+k);
   if (!ids.size) return;
   const prev = await (await st.fetch("https://chat/push-ev")).json(), nx = {}, out = [], nowT = Date.now();
-  const add = (id, kind, bit, title, body, tag) => { for (const s of want) if (s.n[id] != null && (s.n[id] & bit)) { const T = PTX[s.l] || PTX[{ us: "en", uk: "en" }[s.l]] || PTX.en; send.push([s, { title: T[kind] + " · " + title, body, tag, url: "/" }]); } };
+  const add = (id, kind, bit, f, extra, tag, team) => { for (const s of want) if (s.n[id] != null && (s.n[id] & bit)) { const T = ptx2(s.l); send.push([s, { title: T.e[kind] + (team ? " · " + team.name : ""), body: (kind === "st" ? f.teams.home.name + " – " + f.teams.away.name : pscore(f)) + (extra ? "\n" + extra : "") + "\n🏆 " + f.league.name, icon: (team && team.logo) || "", tag, url: "/?m=" + id }]); } };
   const seen = new Set();
   for (const f of fx) {
     const id = f.fixture.id; if (!ids.has(id)) continue; seen.add(id);
@@ -619,11 +630,11 @@ async function pushEvents(env, st, fx, act, send) {
     const reds = ev.filter(e => e.type === "Card" && /red|second yellow/i.test(e.detail || ""));
     const pens = ev.filter(e => /penalty/i.test(e.detail || "") && !/shootout/i.test(e.comments || "") && (e.type === "Goal" || /missed/i.test(e.detail || "")));
     const p = prev[id];
-    if (!p) { if (sh === "1H" && el <= 10) add(id, "st", 1, title, el + "'", "s" + id); }
+    if (!p) { if (sh === "1H" && el <= 10) add(id, "st", 1, f, "", "s" + id); }
     else {
-      if (sh === "HT" && p.st !== "HT") add(id, "ht", 2, title, "45'", "h" + id);
-      for (const e of reds.slice(p.rc || 0)) add(id, "rc", 32, title, ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "' (" + ((e.team && e.team.name) || "") + ")", "r" + id + "-" + reds.indexOf(e));
-      for (const e of pens.slice(p.pc || 0)) { const miss = /missed/i.test(e.detail || ""); for (const s of want) if (s.n[id] != null && (s.n[id] & 16) && (miss || !(s.n[id] & 8))) { const T = PTX[s.l] || PTX[{ us: "en", uk: "en" }[s.l]] || PTX.en; send.push([s, { title: T[miss ? "pm" : "pg"] + " · " + title, body: ((e.player && e.player.name) || "") + " " + ((e.time && e.time.elapsed) || "") + "'", tag: "p" + id + "-" + pens.indexOf(e), url: "/" }]); } }
+      if (sh === "HT" && p.st !== "HT") add(id, "ht", 2, f, "", "h" + id);
+      for (const e of reds.slice(p.rc || 0)) add(id, "rc", 32, f, "👤 " + ((e.player && e.player.name) || "") + " " + pmin(e), "r" + id + "-" + reds.indexOf(e), e.team && e.team.id === f.teams.home.id ? f.teams.home : f.teams.away);
+      for (const e of pens.slice(p.pc || 0)) { const miss = /missed/i.test(e.detail || ""); for (const s of want) if (s.n[id] != null && (s.n[id] & 16) && (miss || !(s.n[id] & 8))) { const T = ptx2(s.l), tm = e.team && e.team.id === f.teams.home.id ? f.teams.home : f.teams.away; send.push([s, { title: T.e[miss ? "pm" : "pg"] + " · " + tm.name, body: pscore(f) + "\n👤 " + ((e.player && e.player.name) || "") + " " + pmin(e) + "\n🏆 " + f.league.name, icon: tm.logo || "", tag: "p" + id + "-" + pens.indexOf(e), url: "/?m=" + id }]); } }
     }
     nx[id] = { st: sh, rc: reds.length, pc: pens.length, t: nowT };
   }
@@ -635,7 +646,7 @@ async function pushEvents(env, st, fx, act, send) {
     const fin = new Set();
     for (const f of res || []) {
       const id = f.fixture.id, sh = (f.fixture.status || {}).short;
-      if (/^(FT|AET|PEN)$/.test(sh)) { fin.add(id); add(id, "ft", 4, f.teams.home.name + " " + (f.goals.home || 0) + "–" + (f.goals.away || 0) + " " + f.teams.away.name, sh === "FT" ? "90'" : sh, "f" + id); }
+      if (/^(FT|AET|PEN)$/.test(sh)) { fin.add(id); add(id, "ft", 4, f, sh === "FT" ? "" : "⏱️ " + sh, "f" + id); }
       else if (/^(PST|CANC|ABD|AWD|WO)$/.test(sh)) fin.add(id);
     }
     for (const id of gone) if (!fin.has(id) && res !== null && !(res || []).length) fin.add(id);
@@ -649,6 +660,11 @@ Chat.prototype.nw = async function (path, req, J) {
   const st = this.s.storage;
   let L = (await st.get("n")) || [];
   if (path === "/nw-list") return J(L.filter(x => !x.draft).slice(-100).reverse());
+  if (path === "/nw-bad") {
+    const ip = new URL(req.url).searchParams.get("ip") || "?", k = "bad:" + new Date().toISOString().slice(0, 13) + ":" + ip, n = (await st.get(k)) || 0;
+    if (req.method === "POST") { await st.put(k, n + 1); return J({ n: n + 1 }); }
+    return J({ n });
+  }
   if (path !== "/nw-op") return J({ error: "Bad request" }, 400);
   let b; try { b = JSON.parse(await req.text()); } catch (e) { return J({ error: "Bad request" }, 400); }
   const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, "").trim().slice(0, n);
@@ -665,28 +681,46 @@ Chat.prototype.nw = async function (path, req, J) {
   if (b.a === "del") { L = L.filter(z => z.id !== b.id); await st.put("n", L); return J({ ok: 1 }); }
   return J({ error: "Bad request" }, 400);
 };
-const NEWS_PANEL = `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Haber paneli</title>
-<style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;background:#f3f8f4;color:#0b2b17}header{background:#0A5A33;color:#fff;padding:16px 18px;border-bottom:5px solid #F7D217}header b{font-size:20px}
+const NEWS_PANEL = `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>ScoreAtlas paneli</title>
+<style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;background:#f3f8f4;color:#0b2b17}header{background:#0A5A33;color:#fff;padding:14px 18px;border-bottom:5px solid #F7D217;display:flex;justify-content:space-between;align-items:center}header b{font-size:19px}header button{background:#ffffff22;color:#fff;padding:7px 12px;font-size:13px}
 main{padding:16px;max-width:680px;margin:auto}.c{background:#fff;border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 1px 4px #0001}label{display:block;font-weight:700;font-size:14px;margin:10px 0 4px}
 input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2dc;border-radius:12px;padding:11px;font:inherit;background:#fff}textarea{min-height:220px;resize:vertical;line-height:1.5}
 .r{display:flex;gap:10px}.r>div{flex:1}button{border:0;border-radius:24px;padding:12px 20px;font:inherit;font-weight:800;cursor:pointer}.p{background:#16a24a;color:#fff;width:100%;margin-top:14px;font-size:17px}
 .g{background:#eef3f0;color:#123}.d{background:#fde8e8;color:#b42318}.it{border-top:1px solid #e6eee9;padding:12px 0}.it:first-child{border:0}.it b{display:block;font-size:16px}.it small{color:#6b7a72}.it .r{margin-top:8px}.it button{padding:8px 14px;font-size:14px}
-#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b2b17;color:#fff;padding:10px 18px;border-radius:20px;display:none}.n{font-size:13px;color:#6b7a72;margin-top:4px}</style>
-<header><b>✍️ ScoreAtlas · Haber paneli</b></header><main>
-<div class="c"><b id="fh" style="font-size:18px">Yeni haber</b>
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b2b17;color:#fff;padding:10px 18px;border-radius:20px;display:none;z-index:9}.n{font-size:13px;color:#6b7a72;margin-top:4px}
+.tabs{display:flex;gap:8px;margin:0 0 14px}.tabs button{flex:1;background:#fff;color:#123;box-shadow:0 1px 4px #0001}.tabs button.on{background:#16a24a;color:#fff}
+.lg{max-width:380px;margin:60px auto;text-align:center}.lg h1{font-size:22px}.ck{display:flex;align-items:center;gap:8px;justify-content:center;margin:12px 0 0;font-size:14px;color:#456}.ck input{width:auto}
+.st{color:#f5b301;font-size:20px}.st span{color:#ccd}</style>
+<div id="login" style="display:none"><div class="lg c"><div style="font-size:44px">🔒</div><h1>ScoreAtlas paneli</h1><p class="n">Devam etmek için şifreni gir.</p>
+<input id="pw" type="password" autocomplete="current-password" placeholder="Şifre"><label class="ck"><input type="checkbox" id="rm" checked> Bu cihazda beni hatırla</label><button class="p" id="lgb">Giriş yap</button></div></div>
+<div id="app" style="display:none"><header><b>✍️ ScoreAtlas paneli</b><button id="out">Çıkış</button></header><main>
+<div class="tabs"><button class="on" data-tab="nw">📰 Haberler</button><button data-tab="fb">⭐ Yorumlar</button></div>
+<div id="tnw"><div class="c"><b id="fh" style="font-size:18px">Yeni haber</b>
 <label>Başlık</label><input id="t" maxlength="160" placeholder="Örn: Fenerbahçe'de transfer hareketliliği">
 <label>Metin</label><textarea id="b" maxlength="6000" placeholder="Haberi buraya yaz. Paragraflar arasında boş satır bırak."></textarea><div class="n"><span id="cnt">0</span> / 6000</div>
 <div class="r"><div><label>Lig</label><select id="lg"><option value="gen">Genel</option><option value="tr">Türk futbolu</option><option value="sl">Süper Lig</option><option value="tk">Türkiye Kupası</option><option value="eu">UEFA</option><option value="pl">Premier League</option><option value="ll">La Liga</option><option value="sa">Serie A</option><option value="bl">Bundesliga</option><option value="l1">Ligue 1</option><option value="ed">Eredivisie</option><option value="pt">Portekiz</option></select></div>
 <div><label>Dil (kimler görsün)</label><select id="l"><option value="tr">🇹🇷 Türkçe okuyanlar</option><option value="nl">🇳🇱 Hollandaca</option><option value="en">🇬🇧 İngilizce</option><option value="all">🌍 Herkes</option></select></div></div>
 <button class="p" id="pub">🚀 Yayınla</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Vazgeç</button></div>
-<div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></main><div id="msg"></div>
+<div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></div>
+<div id="tfb" style="display:none"><div class="c"><b style="font-size:18px">Ziyaretçi yorumları</b><p class="n" id="fbs"></p><div id="fbl"><p class="n">Yükleniyor…</p></div></div></div>
+</main></div><div id="msg"></div>
 <script>
-const K=new URLSearchParams(location.search).get("key"),U=location.pathname+"?key="+encodeURIComponent(K);let ED=null,ALL=[];
-const $=i=>document.getElementById(i),esc=x=>String(x).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const msg=t=>{const m=$("msg");m.textContent=t;m.style.display="block";clearTimeout(m._t);m._t=setTimeout(()=>m.style.display="none",2500)};
-async function op(o){const r=await fetch(U,{method:"POST",body:JSON.stringify(o)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+const $=i=>document.getElementById(i),esc=x=>String(x==null?"":x).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SG=k=>{try{return sessionStorage.getItem(k)||localStorage.getItem(k)}catch(e){return null}};
+let PW=SG("sapw"),ED=null,ALL=[];
+(()=>{const q=new URLSearchParams(location.search).get("key");if(q){PW=q;try{localStorage.setItem("sapw",q)}catch(e){}history.replaceState(null,"",location.pathname)}})();
+const msg=t=>{const m=$("msg");m.textContent=t;m.style.display="block";clearTimeout(m._t);m._t=setTimeout(()=>m.style.display="none",2600)};
+async function op(o,pw){const r=await fetch(location.pathname,{method:"POST",headers:{"x-key":pw||PW||""},body:JSON.stringify(o)});const j=await r.json().catch(()=>({}));if(r.status==403&&!pw){logout();throw new Error("Şifre geçersiz")}if(!r.ok)throw new Error(j.error||r.status);return j}
+function logout(){PW=null;try{sessionStorage.removeItem("sapw");localStorage.removeItem("sapw")}catch(e){}$("app").style.display="none";$("login").style.display="block";$("pw").value=""}
+async function login(){const p=$("pw").value;if(!p)return;$("lgb").disabled=true;try{await op({a:"login"},p);PW=p;try{($("rm").checked?localStorage:sessionStorage).setItem("sapw",p)}catch(e){}start()}catch(e){msg(e.message)}$("lgb").disabled=false}
+$("lgb").onclick=login;$("pw").onkeydown=e=>{if(e.key=="Enter")login()};$("out").onclick=logout;
+async function start(){$("login").style.display="none";$("app").style.display="block";load()}
 const LG={gen:"Genel",tr:"Türk futbolu",sl:"Süper Lig",tk:"Türkiye Kupası",eu:"UEFA",pl:"Premier League",ll:"La Liga",sa:"Serie A",bl:"Bundesliga",l1:"Ligue 1",ed:"Eredivisie",pt:"Portekiz"};
-async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+new Date(x.ts).toLocaleString("tr-TR",{timeZone:"Europe/Amsterdam"})+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">Liste yüklenemedi: '+esc(e.message)+'</p>'}}
+const dt=t=>new Date(t).toLocaleString("tr-TR",{timeZone:"Europe/Amsterdam"});
+async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+dt(x.ts)+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
+async function loadFb(){try{const L=await op({a:"fb"});const avg=L.length?(L.reduce((a,x)=>a+x.r,0)/L.length).toFixed(1):"–";$("fbs").textContent=L.length+" yorum · ortalama "+avg+"★";
+$("fbl").innerHTML=L.length?L.slice().reverse().map(x=>'<div class="it"><div class="st">'+"★".repeat(x.r)+'<span>'+"★".repeat(5-x.r)+'</span></div><div style="margin:4px 0;white-space:pre-wrap">'+(esc(x.txt)||'<i class="n">(yazı yok)</i>')+'</div><small>'+dt(x.t)+' · '+esc(x.l)+' · '+esc(x.c)+'</small></div>').join(""):'<p class="n">Henüz yorum yok.</p>'}catch(e){$("fbl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
+document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;document.querySelectorAll("[data-tab]").forEach(z=>z.classList.toggle("on",z==b));$("tnw").style.display=b.dataset.tab=="nw"?"block":"none";$("tfb").style.display=b.dataset.tab=="fb"?"block":"none";if(b.dataset.tab=="fb")loadFb()};
 function reset(){ED=null;$("t").value="";$("b").value="";$("cnt").textContent=0;$("fh").textContent="Yeni haber";$("pub").textContent="🚀 Yayınla";$("cancel").style.display="none"}
 $("b").oninput=()=>$("cnt").textContent=$("b").value.length;
 $("pub").onclick=async()=>{const o={a:ED?"upd":"new",id:ED,t:$("t").value,b:$("b").value,lg:$("lg").value,l:$("l").value};if(o.t.trim().length<3||o.b.trim().length<10){msg("Başlık ve metin yaz");return}
@@ -694,5 +728,16 @@ $("pub").disabled=true;try{await op(o);msg(ED?"✅ Güncellendi":"✅ Yayınland
 $("cancel").onclick=reset;
 $("list").onclick=async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.e){const x=ALL.find(z=>z.id==b.dataset.e);if(!x)return;ED=x.id;$("t").value=x.t;$("b").value=x.b;$("lg").value=x.lg;$("l").value=x.l;$("cnt").textContent=x.b.length;$("fh").textContent="Haberi düzenle";$("pub").textContent="💾 Kaydet";$("cancel").style.display="block";scrollTo({top:0,behavior:"smooth"})}
 if(b.dataset.d){if(!confirm("Bu haber silinsin mi?"))return;try{await op({a:"del",id:b.dataset.d});msg("🗑️ Silindi");load()}catch(e){msg("Hata: "+e.message)}}};
-load();
+if(PW)op({a:"login"}).then(start).catch(()=>logout());else logout();
 <\/script></html>`;
+
+// ---- v2-meldingen: duidelijke opbouw (titel = gebeurtenis + team, tekst = stand / speler / competitie) ----
+const PT2 = {
+  tr: { goal: "GOL", og: "k.k.", pen: "pen.", e: { st: "▶️ Maç başladı", ht: "⏸️ Devre arası", ft: "🏁 Maç sonucu", rc: "🟥 Kırmızı kart", pg: "🎯 Penaltı golü", pm: "❌ Penaltı kaçtı" } },
+  nl: { goal: "GOAL", og: "e.d.", pen: "pen.", e: { st: "▶️ Aftrap", ht: "⏸️ Rust", ft: "🏁 Eindstand", rc: "🟥 Rode kaart", pg: "🎯 Penalty benut", pm: "❌ Penalty gemist" } },
+  de: { goal: "TOR", og: "ET", pen: "Elfm.", e: { st: "▶️ Anpfiff", ht: "⏸️ Halbzeit", ft: "🏁 Endstand", rc: "🟥 Rote Karte", pg: "🎯 Elfmetertor", pm: "❌ Elfmeter verschossen" } },
+  en: { goal: "GOAL", og: "o.g.", pen: "pen.", e: { st: "▶️ Kick-off", ht: "⏸️ Half-time", ft: "🏁 Full-time", rc: "🟥 Red card", pg: "🎯 Penalty scored", pm: "❌ Penalty missed" } }
+};
+const ptx2 = l => PT2[l] || PT2[{ us: "en", uk: "en" }[l]] || PT2.en;
+const pmin = e => ((e.time && e.time.elapsed) || "") + (e.time && e.time.extra ? "+" + e.time.extra : "") + "'";
+const pscore = f => f.teams.home.name + "  " + (f.goals.home || 0) + " – " + (f.goals.away || 0) + "  " + f.teams.away.name;
