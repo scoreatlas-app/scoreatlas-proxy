@@ -85,7 +85,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); return; }
-    if (ev.cron === "7,37 * * * *") { if (env.CHAT) ctx.waitUntil(refJob(env, Math.floor(ev.scheduledTime / 1800000))); return; }
+    if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {}).then(() => scoutJob(env, k)).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
   async fetch(req, env, ctx) {
@@ -204,6 +204,13 @@ export default {
       }
       return new Response("Method", { status: 405, headers: cors });
     }
+    if (u.pathname === "/scout") {
+      // Scout: jonge talenten (max. 21 jaar) uit topcompetities, berekend uit seizoensstatistieken
+      if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
+      if (u.searchParams.get("run") && env.ADMIN && u.searchParams.get("key") === env.ADMIN) { ctx.waitUntil(scoutJob(env, +u.searchParams.get("run") || 0, true)); return new Response('{"ok":1}', { headers: cors }); }
+      const r = await env.CHAT.get(env.CHAT.idFromName("__scout")).fetch("https://chat/sc-all");
+      return new Response(r.body, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=600" } });
+    }
     if (u.pathname === "/news") {
       // Openbare lijst met eigen nieuwsberichten (geschreven via /haber-yaz)
       if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
@@ -305,6 +312,10 @@ export class Chat {
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
     if (u.pathname.startsWith("/nw-")) return this.nw(u.pathname, req, J);
+    if (u.pathname === "/sc-put") { const b = JSON.parse(await req.text()); if (b.keep) { const o = (await this.s.storage.get("s:" + b.id)) || { id: b.id, rows: [] }; o.t = b.t; await this.s.storage.put("s:" + b.id, o); } else await this.s.storage.put("s:" + b.id, b); return J({ ok: 1 }); }
+    if (u.pathname === "/sc-meta") { const m = await this.s.storage.list({ prefix: "s:" }); const o = {}; for (const [k, v] of m) o[k.slice(2)] = { t: v.t || 0, c: (v.rows || []).length }; return J(o); }
+    if (u.pathname === "/sc-get") { return J((await this.s.storage.get("s:" + u.searchParams.get("id"))) || null); }
+    if (u.pathname === "/sc-all") { const m = await this.s.storage.list({ prefix: "s:" }); const all = []; for (const v of m.values()) (v.rows || []).forEach(x => all.push(x)); all.sort((a, b) => b.sc - a.sc); return J({ t: Math.max(0, ...[...m.values()].map(v => v.t || 0)), n: m.size, rows: all.slice(0, 100) }); }
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
@@ -744,3 +755,41 @@ const PT2 = {
 const ptx2 = l => PT2[l] || PT2[{ us: "en", uk: "en" }[l]] || PT2.en;
 const pmin = e => ((e.time && e.time.elapsed) || "") + (e.time && e.time.extra ? "+" + e.time.extra : "") + "'";
 const pscore = f => f.teams.home.name + "  " + (f.goals.home || 0) + " – " + (f.goals.away || 0) + "  " + f.teams.away.name;
+
+// ---- Scout: per run 1 competitie (alleen als die >20 uur oud is). Spelers t/m 21 jaar, min. 300 minuten. ----
+const SCL = [[39, "Premier League"], [140, "La Liga"], [135, "Serie A"], [78, "Bundesliga"], [61, "Ligue 1"], [88, "Eredivisie"], [94, "Primeira Liga"], [203, "Süper Lig"], [144, "Jupiler Pro League"], [40, "Championship"], [71, "Série A (BR)"], [128, "Liga Profesional"]];
+const SCAL = { 71: 1, 128: 1 };
+async function scoutJob(env, k, force) {
+  if (!env.CHAT || !env.API_KEY) return;
+  const st = env.CHAT.get(env.CHAT.idFromName("__scout"));
+  // zoek de oudste competitie
+  const meta = await (await st.fetch("https://chat/sc-meta")).json();
+  let pick = null, oldest = Infinity;
+  for (let i = 0; i < SCL.length; i++) { const L = SCL[(k + i) % SCL.length], t = (meta[L[0]] && meta[L[0]].t) || 0; if (t < oldest) { oldest = t; pick = L; } }
+  if (!pick || (!force && Date.now() - oldest < 20 * 36e5)) return;
+  const [id, lname] = pick, d = new Date(), y = d.getUTCFullYear();
+  const season = SCAL[id] ? y : (d.getUTCMonth() >= 6 ? y : y - 1);
+  const rows = [];
+  let page = 1, total = 1;
+  do {
+    let j; try { const r = await fetch(UP + "/players?league=" + id + "&season=" + season + "&page=" + page, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); } catch (e) { break; }
+    if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) break;
+    total = Math.min((j.paging && j.paging.total) || 1, 40);
+    for (const x of j.response || []) {
+      const p = x.player || {}, z = (x.statistics || []).find(q => q.league && q.league.id === id) || (x.statistics || [])[0] || {};
+      const bd = p.birth && p.birth.date ? Date.parse(p.birth.date) : NaN; if (isNaN(bd)) continue;
+      const age = Math.floor((Date.now() - bd) / 31557600000); if (age > 21 || age < 14) continue;
+      const g = z.games || {}, min = +g.minutes || 0; if (min < 300) continue;
+      const rt = parseFloat(g.rating) || 0, gl = (z.goals || {}).total || 0, as = (z.goals || {}).assists || 0;
+      const per90 = (gl + as) / (min / 90);
+      const sc = (rt ? rt : 6.4) + Math.min(min / 1500, 1) * 0.8 + Math.min(per90, 1.2) * 1.2 + (21 - age) * 0.12;
+      rows.push({ id: p.id, n: p.name, fn: [p.firstname, p.lastname].filter(Boolean).join(" "), age, nat: p.nationality || "", pos: g.position || "", tm: (z.team || {}).name || "", tl: (z.team || {}).logo || "", tid: (z.team || {}).id || 0, lg: lname, lid: id, mn: min, ap: g.appearences || 0, rt: rt ? +rt.toFixed(2) : null, g: gl, a: as, sc: +sc.toFixed(3) });
+    }
+    page++;
+    await new Promise(r => setTimeout(r, 250));
+  } while (page <= total);
+  rows.sort((a, b) => b.sc - a.sc);
+  // Lege uitkomst (bijv. API-fout): tijd wel bijwerken zodat de volgende competitie aan de beurt komt, oude lijst houden
+  const body = rows.length ? { id, t: Date.now(), s: season, rows: rows.slice(0, 40) } : { id, t: Date.now(), s: season, keep: 1 };
+  await st.fetch("https://chat/sc-put", { method: "POST", body: JSON.stringify(body) });
+}
