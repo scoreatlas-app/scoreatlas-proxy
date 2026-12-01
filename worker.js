@@ -786,20 +786,24 @@ const SCAL = { 71: 1, 128: 1 };
 // Scout in kleine stappen: elke minuut max. 6 API-pagina's, voortgang wordt bewaard (blijft ruim onder Cloudflare-limieten)
 async function scoutStep(env) {
   if (!env.CHAT || !env.API_KEY) return;
+  // niet tegelijk met prewarm (min 0/20/40) en niet in de eerste seconden van de minuut: anders "rateLimit"
+  if (new Date().getUTCMinutes() % 20 < 3) return;
+  await new Promise(r => setTimeout(r, 25000));
   const st = env.CHAT.get(env.CHAT.idFromName("__scout"));
   let pg = await (await st.fetch("https://chat/sc-pg")).json();
   if (!pg) {
     const meta = await (await st.fetch("https://chat/sc-meta")).json();
     let pick = null, oldest = Infinity;
-    for (const L of SCL) { const m = meta[L[0]], t = m ? (m.c ? m.t : m.e ? Math.min(m.t, Date.now() - 18 * 36e5) : 0) : 0; if (t < oldest) { oldest = t; pick = L; } }
+    for (const L of SCL) { const m = meta[L[0]], t = m ? (m.c ? m.t : (m.e && !/rate/i.test(m.e)) ? Math.min(m.t, Date.now() - 18 * 36e5) : 0) : 0; if (t < oldest) { oldest = t; pick = L; } }
     if (!pick || Date.now() - oldest < 20 * 36e5) return;
     const d = new Date(), y = d.getUTCFullYear();
     pg = { id: pick[0], ln: pick[1], s: SCAL[pick[0]] ? y : (d.getUTCMonth() >= 6 ? y : y - 1), p: 1, tot: 1, rows: [], f: 0, seen: 0, err: "" };
   }
   let done = false;
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 4; n++) {
+    if (n) await new Promise(r => setTimeout(r, 1500));
     let j; try { const r = await fetch(UP + "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
-    if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) { pg.f++; pg.err = "api p" + pg.p + ": " + JSON.stringify(j && j.errors).slice(0, 160); if (JSON.stringify(j && j.errors || "").match(/rate|limit|request/i)) break; done = true; break; }
+    if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) { const es = JSON.stringify(j && j.errors || ""); pg.err = "api p" + pg.p + ": " + es.slice(0, 160); if (/rate|limit|request/i.test(es)) break; pg.f++; done = true; break; }
     pg.tot = Math.min((j.paging && j.paging.total) || 1, 40);
     pg.seen += (j.response || []).length;
     for (const x of j.response || []) {
