@@ -27,13 +27,15 @@ const ttl = p => {
 
 
 // ---- Maç özetleri: resmi YouTube-kanalen (alleen insluiten via YouTube-speler, niets kopiëren) ----
-const HLC = { 203: ["@beINSPORTSTurkiye"], 204: ["@beINSPORTSTurkiye"], 205: ["@TivibuSpor"], 206: ["@ASpor"], 39: ["@premierleague"], 140: ["@LaLiga"], 78: ["@bundesliga"], 135: ["@seriea"], 61: ["@Ligue1"], 88: ["@eredivisie", "@ESPNNL"], 2: ["@CBSSportsGolazo", "@TNTSportsFootball"], 3: ["@CBSSportsGolazo", "@TNTSportsFootball"], 848: ["@CBSSportsGolazo"] };
-const HLT = { 611: "@Fenerbahce", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
+const BTR = "UCPe9vNjHF1kEExT5kHwc7aw", ESPNNL = "UCXnPiEv1DoUCDAqDUXT9shQ", GOLAZO = ["UCET00YnetHT7tOpu12v8jxg", "UCf8YPuOWXlpTS7RibaJlP4g", "UC4i_9WvfPRTuRWEaWyfKuFw"];
+const HLC = { 203: [BTR, "UC0YatYmg5JRYzXJPxIdRd8g"], 204: [BTR], 205: ["UCzzylIZKbeIDhohxAaQFy1Q"], 206: ["UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"], 39: [BTR, "UCqZQlzSHbVJrwrn5XvzrzcA", "@premierleague"], 140: ["UCTv-XvfzLX3i4IGWAm4sbmA"], 78: ["UC6UL29enLNe4mqwTfAyeNuw"], 135: ["UCBJeMCIeLQos7wacox4hmLQ"], 61: ["UCQsH5XtIc9hONE1BQjucM0g"], 88: [ESPNNL], 89: [ESPNNL], 90: [ESPNNL], 2: GOLAZO, 3: GOLAZO, 848: GOLAZO };
+const HLT = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
 const HLW = /\b(ozet|ozeti|highlights?|resumen|zusammenfassung|samenvatting|sintesi|resume|goller|all goals|extended)\b/;
 const HLG = new Set("fc cf sk fk as ac sc afc cd ud rc sv vfb vfl tsg fsv club de city united real sporting spor calcio town athletic".split(" "));
 const HLA = { "manchester united": ["man utd", "man united"], "manchester city": ["man city"], "wolverhampton wanderers": ["wolves"], "wolves": ["wolves"], "nottingham forest": ["forest"], "nott m forest": ["forest"], "tottenham": ["spurs"], "paris saint germain": ["psg"], "bayern munchen": ["bayern"], "bayern munich": ["bayern"], "borussia monchengladbach": ["gladbach"], "borussia dortmund": ["dortmund", "bvb"], "inter": ["inter"], "ac milan": ["milan"], "as roma": ["roma"], "real madrid": ["real madrid"], "real sociedad": ["real sociedad"], "real betis": ["betis"] };
 const hlN = s => String(s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-const hlTeam = (name, t) => { const n = hlN(name), tt = " " + t + " "; if ((HLA[n] || []).some(a => tt.includes(" " + a + " "))) return true; let k = n.split(" ").filter(w => w.length >= 3 && !HLG.has(w)); if (!k.length) k = [n]; return k.some(w => tt.includes(" " + w + " ")); };
+const hlTeam = (name, t) => { const n = hlN(name), tt = " " + t + " "; if ((HLA[n] || []).some(a => tt.includes(" " + a + " "))) return true; let k = n.split(" ").filter(w => w.length >= 3 && !HLG.has(w)); if (!k.length) k = [n]; k = [...k, ...k.map(w => w.replace(/(spor|sport)$/, "")).filter(w => w.length >= 5)]; const t2 = t.replace(/ /g, ""); return k.some(w => tt.includes(" " + w + " ") || (w.length >= 6 && t2.includes(w))); };
+const hlYr = (title, ts) => { if (!ts) return true; const d = new Date(ts), y = d.getUTCFullYear(), mo = d.getUTCMonth(), ss = mo >= 5 ? y : y - 1; let ok = true; const t = String(title).replace(/(20\d\d)\s*[\/-]\s*(\d{2,4})/g, (_, a) => { if (+a !== ss) ok = false; return " "; }); (t.match(/20\d\d/g) || []).forEach(x => { if (+x !== y && !(mo === 11 && +x === y + 1) && !(mo === 0 && +x === y - 1)) ok = false; }); return ok; };
 async function hlGet(url, ttlS) {
   const c = caches.default, key = new Request("https://hlcache.scoreatlas/" + encodeURIComponent(url));
   const hit = await c.match(key); if (hit) return hit.text();
@@ -72,7 +74,7 @@ async function hlFind2(q) {
   let L = []; try { L = await hlSearch(q.h + " " + q.a + (tr ? " özet" : " highlights")); } catch (e) {}
   for (const e of L) {
     if (!ok.has(e.cid)) continue;
-    const t = hlN(e.t); if (!HLW.test(t) || !hlTeam(q.h, t) || !hlTeam(q.a, t)) continue;
+    const t = hlN(e.t); if (!HLW.test(t) || !hlTeam(q.h, t) || !hlTeam(q.a, t) || !hlYr(e.t, q.ts)) continue;
     if (mAge && e.age >= 0 && (e.age > mAge + 86400e3 || e.age < mAge - 5 * 86400e3)) continue;
     return { v: e.v, t: e.t, c: e.c };
   }
@@ -85,7 +87,7 @@ async function hlFind(q) {
     for (const e of f.v) {
       if (q.ts && (e.p < q.ts - 3600e3 || e.p > q.ts + 4 * 86400e3)) continue;
       const t = hlN(e.t); if (!HLW.test(t)) continue;
-      if (hlTeam(q.h, t) && hlTeam(q.a, t)) return { v: e.v, t: e.t, c: f.c };
+      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) return { v: e.v, t: e.t, c: f.c };
     }
   }
   return null;
