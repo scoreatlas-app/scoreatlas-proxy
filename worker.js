@@ -3,7 +3,10 @@
 const UP = "https://v3.football.api-sports.io";
 // Hoe lang een antwoord als "vers" geldt (seconden). Langer = minder API-verbruik en sneller.
 const dayOff = p => { const m = p.match(/[?&]date=(\d{4}-\d{2}-\d{2})/); if (!m) return null; return Math.round((Date.parse(m[1] + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 864e5); };
+const oldSeason = p => { const m = p.match(/[?&]season=(\d{4})/); return m ? new Date().getUTCFullYear() - +m[1] : -1; };
 const ttl = p => {
+  // Afgelopen seizoenen veranderen niet meer: 30 dagen (2+ jaar oud) of 1 uur (vorig jaar) bewaren = minder API-verbruik
+  if (/^\/(fixtures|standings|players\/top)/.test(p) && !/live=|[?&](last|next|date)=/.test(p)) { const a = oldSeason(p); if (a >= 2) return 2592000; if (a === 1) return 3600; }
   if (p.startsWith("/fixtures")) {
     if (p.includes("live=")) return 15;
     if (p.includes("status=FT") || p.includes("ids=")) return 3600;
@@ -270,7 +273,7 @@ export default {
       }
       const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
       if (up.ok && !bad) {
-        const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(Date.now()) } });
+        const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=" + Math.max(21600, Math.round(T / 1000)), "x-ts": String(Date.now()) } });
         ctx.waitUntil(cache.put(key, st));
       }
       return { txt, status: up.status, ok: up.ok && !bad };
@@ -278,7 +281,7 @@ export default {
     const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
-    const maxStale = dayOff(path) !== null && T <= 60000 ? 600000 : T <= 60000 ? 120000 : 21600000; // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
+    const maxStale = dayOff(path) !== null && T <= 60000 ? 600000 : T <= 60000 ? 120000 : Math.max(21600000, T); // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
     if (res && age <= maxStale) {
       if (age > T) ctx.waitUntil(fetchFresh(2)); // verouderd: direct tonen, op achtergrond verversen
     } else {
