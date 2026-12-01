@@ -692,7 +692,7 @@ Chat.prototype.nw = async function (path, req, J) {
   if (path !== "/nw-op") return J({ error: "Bad request" }, 400);
   let b; try { b = JSON.parse(await req.text()); } catch (e) { return J({ error: "Bad request" }, 400); }
   const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, "").trim().slice(0, n);
-  const LGS = ["gen", "sl", "pl", "ll", "sa", "bl", "l1", "ed", "eu", "tk", "pt", "tr"], LNS = ["all", "tr", "nl", "en"];
+  const LGS = ["gen", "sl", "pl", "ll", "sa", "bl", "l1", "ed", "eu", "tk", "pt", "tr"], LNS = ["all", "tr", "nl", "en", "es", "de"];
   if (b.a === "all") return J(L.slice().reverse());
   if (b.a === "img") {
     const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.d || ""));
@@ -731,7 +731,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <label>Başlık</label><input id="t" maxlength="160" placeholder="Örn: Fenerbahçe'de transfer hareketliliği">
 <label>Metin</label><textarea id="b" maxlength="6000" placeholder="Haberi buraya yaz. Paragraflar arasında boş satır bırak."></textarea><div class="n"><span id="cnt">0</span> / 6000</div>
 <div class="r"><div><label>Lig</label><select id="lg"><option value="gen">Genel</option><option value="tr">Türk futbolu</option><option value="sl">Süper Lig</option><option value="tk">Türkiye Kupası</option><option value="eu">UEFA</option><option value="pl">Premier League</option><option value="ll">La Liga</option><option value="sa">Serie A</option><option value="bl">Bundesliga</option><option value="l1">Ligue 1</option><option value="ed">Eredivisie</option><option value="pt">Portekiz</option></select></div>
-<div><label>Dil (kimler görsün)</label><select id="l"><option value="tr">🇹🇷 Türkçe okuyanlar</option><option value="nl">🇳🇱 Hollandaca</option><option value="en">🇬🇧 İngilizce</option><option value="all">🌍 Herkes</option></select></div></div>
+<div><label>Dil (kimler görsün)</label><select id="l"><option value="tr">🇹🇷 Türkçe okuyanlar</option><option value="nl">🇳🇱 Hollandaca</option><option value="en">🇬🇧 İngilizce</option><option value="es">🇪🇸 İspanyolca</option><option value="de">🇩🇪 Almanca</option><option value="all">🌍 Herkes</option></select></div></div>
 <label>Kapak görseli (isteğe bağlı)</label><input type="file" id="imf" accept="image/*"><div id="imp" style="display:none;margin-top:8px;position:relative"><img id="imv" style="width:100%;border-radius:12px;display:block"><button class="d" id="imx" type="button" style="position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px">✕ Kaldır</button></div>
 <button class="p" id="pub">🚀 Yayınla</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Vazgeç</button></div>
 <div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></div>
