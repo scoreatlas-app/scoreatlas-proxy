@@ -211,6 +211,14 @@ export default {
       const r = await env.CHAT.get(env.CHAT.idFromName("__scout")).fetch("https://chat/sc-all");
       return new Response(r.body, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=600" } });
     }
+    if (u.pathname.startsWith("/img/")) {
+      const id = u.pathname.slice(5).replace(/\.jpg$/, "");
+      if (!/^[a-z0-9]{8,20}$/.test(id) || !env.CHAT) return new Response("Not found", { status: 404, headers: cors });
+      const r = await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-img-get?id=" + id);
+      if (!r.ok) return new Response("Not found", { status: 404, headers: cors });
+      const { m, d } = await r.json(), bin = Uint8Array.from(atob(d), c => c.charCodeAt(0));
+      return new Response(bin, { headers: { ...cors, "content-type": m || "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" } });
+    }
     if (u.pathname === "/news") {
       // Openbare lijst met eigen nieuwsberichten (geschreven via /haber-yaz)
       if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
@@ -232,8 +240,9 @@ export default {
         await ns.fetch("https://chat/nw-bad?ip=" + encodeURIComponent(ip), { method: "POST" });
         return new Response('{"error":"Şifre yanlış"}', { status: 403, headers: JH });
       }
-      const t = await req.text(); if (t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
+      const t = await req.text(); if (t.length > 3000000) return new Response('{"error":"Görsel çok büyük"}', { status: 413, headers: JH });
       let b = {}; try { b = JSON.parse(t || "{}"); } catch (e) {}
+      if (b.a !== "img" && t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
       if (b.a === "login") return new Response('{"ok":1}', { headers: JH });
       if (b.a === "fb") { const r = await env.CHAT.get(env.CHAT.idFromName("__fb")).fetch("https://chat/fb-list"); return new Response(r.body, { headers: JH }); }
       const r = await ns.fetch("https://chat/nw-op", { method: "POST", body: t });
@@ -674,6 +683,7 @@ Chat.prototype.nw = async function (path, req, J) {
   const st = this.s.storage;
   let L = (await st.get("n")) || [];
   if (path === "/nw-list") return J(L.filter(x => !x.draft).slice(-100).reverse());
+  if (path === "/nw-img-get") { const id = new URL(req.url).searchParams.get("id"), meta = await st.get("img:" + id); if (!meta) return J({ error: "nf" }, 404); let d = ""; for (let i = 0; i < meta.n; i++) d += (await st.get("img:" + id + ":" + i)) || ""; return J({ m: meta.m, d }); }
   if (path === "/nw-bad") {
     const ip = new URL(req.url).searchParams.get("ip") || "?", k = "bad:" + new Date().toISOString().slice(0, 13) + ":" + ip, n = (await st.get(k)) || 0;
     if (req.method === "POST") { await st.put(k, n + 1); return J({ n: n + 1 }); }
@@ -684,15 +694,23 @@ Chat.prototype.nw = async function (path, req, J) {
   const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, "").trim().slice(0, n);
   const LGS = ["gen", "sl", "pl", "ll", "sa", "bl", "l1", "ed", "eu", "tk", "pt", "tr"], LNS = ["all", "tr", "nl", "en"];
   if (b.a === "all") return J(L.slice().reverse());
+  if (b.a === "img") {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.d || ""));
+    if (!m || m[2].length > 2900000) return J({ error: "Geçersiz görsel" }, 400);
+    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12), C = 100000, parts = Math.ceil(m[2].length / C);
+    for (let i = 0; i < parts; i++) await st.put("img:" + id + ":" + i, m[2].slice(i * C, (i + 1) * C));
+    await st.put("img:" + id, { m: m[1], n: parts, ts: Date.now() });
+    return J({ ok: 1, id });
+  }
   if (b.a === "new" || b.a === "upd") {
     const t = clean(b.t, 160), body = clean(b.b, 6000);
     if (t.length < 3 || body.length < 10) return J({ error: "Başlık ve metin gerekli" }, 400);
-    const o = { t, b: body, lg: LGS.includes(b.lg) ? b.lg : "gen", l: LNS.includes(b.l) ? b.l : "all" };
+    const o = { t, b: body, lg: LGS.includes(b.lg) ? b.lg : "gen", l: LNS.includes(b.l) ? b.l : "all", img: /^[a-z0-9]{8,20}$/.test(b.img || "") ? b.img : "" };
     if (b.a === "new") { L.push({ id: crypto.randomUUID().slice(0, 8), ts: Date.now(), ...o }); if (L.length > 300) L = L.slice(-300); }
     else { const x = L.find(z => z.id === b.id); if (!x) return J({ error: "Bulunamadı" }, 404); Object.assign(x, o, { up: Date.now() }); }
     await st.put("n", L); return J({ ok: 1 });
   }
-  if (b.a === "del") { L = L.filter(z => z.id !== b.id); await st.put("n", L); return J({ ok: 1 }); }
+  if (b.a === "del") { const x = L.find(z => z.id === b.id); L = L.filter(z => z.id !== b.id); await st.put("n", L); if (x && x.img) await this.nwImgDel(x.img); return J({ ok: 1 }); }
   return J({ error: "Bad request" }, 400);
 };
 const NEWS_PANEL = `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>ScoreAtlas paneli</title>
@@ -714,6 +732,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <label>Metin</label><textarea id="b" maxlength="6000" placeholder="Haberi buraya yaz. Paragraflar arasında boş satır bırak."></textarea><div class="n"><span id="cnt">0</span> / 6000</div>
 <div class="r"><div><label>Lig</label><select id="lg"><option value="gen">Genel</option><option value="tr">Türk futbolu</option><option value="sl">Süper Lig</option><option value="tk">Türkiye Kupası</option><option value="eu">UEFA</option><option value="pl">Premier League</option><option value="ll">La Liga</option><option value="sa">Serie A</option><option value="bl">Bundesliga</option><option value="l1">Ligue 1</option><option value="ed">Eredivisie</option><option value="pt">Portekiz</option></select></div>
 <div><label>Dil (kimler görsün)</label><select id="l"><option value="tr">🇹🇷 Türkçe okuyanlar</option><option value="nl">🇳🇱 Hollandaca</option><option value="en">🇬🇧 İngilizce</option><option value="all">🌍 Herkes</option></select></div></div>
+<label>Kapak görseli (isteğe bağlı)</label><input type="file" id="imf" accept="image/*"><div id="imp" style="display:none;margin-top:8px;position:relative"><img id="imv" style="width:100%;border-radius:12px;display:block"><button class="d" id="imx" type="button" style="position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px">✕ Kaldır</button></div>
 <button class="p" id="pub">🚀 Yayınla</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Vazgeç</button></div>
 <div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></div>
 <div id="tfb" style="display:none"><div class="c"><b style="font-size:18px">Ziyaretçi yorumları</b><p class="n" id="fbs"></p><div id="fbl"><p class="n">Yükleniyor…</p></div></div></div>
@@ -721,7 +740,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <script>
 const $=i=>document.getElementById(i),esc=x=>String(x==null?"":x).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const SG=k=>{try{return sessionStorage.getItem(k)||localStorage.getItem(k)}catch(e){return null}};
-let PW=SG("sapw"),ED=null,ALL=[];
+let PW=SG("sapw"),ED=null,ALL=[],IMG="",IMD="";
 (()=>{const q=new URLSearchParams(location.search).get("key");if(q){PW=q;try{localStorage.setItem("sapw",q)}catch(e){}history.replaceState(null,"",location.pathname)}})();
 const msg=t=>{const m=$("msg");m.textContent=t;m.style.display="block";clearTimeout(m._t);m._t=setTimeout(()=>m.style.display="none",2600)};
 async function op(o,pw){const r=await fetch(location.pathname,{method:"POST",headers:{"x-key":pw||PW||""},body:JSON.stringify(o)});const j=await r.json().catch(()=>({}));if(r.status==403&&!pw){logout();throw new Error("Şifre geçersiz")}if(!r.ok)throw new Error(j.error||r.status);return j}
@@ -731,16 +750,19 @@ $("lgb").onclick=login;$("pw").onkeydown=e=>{if(e.key=="Enter")login()};$("out")
 async function start(){$("login").style.display="none";$("app").style.display="block";load()}
 const LG={gen:"Genel",tr:"Türk futbolu",sl:"Süper Lig",tk:"Türkiye Kupası",eu:"UEFA",pl:"Premier League",ll:"La Liga",sa:"Serie A",bl:"Bundesliga",l1:"Ligue 1",ed:"Eredivisie",pt:"Portekiz"};
 const dt=t=>new Date(t).toLocaleString("tr-TR",{timeZone:"Europe/Amsterdam"});
-async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+dt(x.ts)+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
+async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+(x.img?'🖼️ ':'')+dt(x.ts)+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 async function loadFb(){try{const L=await op({a:"fb"});const avg=L.length?(L.reduce((a,x)=>a+x.r,0)/L.length).toFixed(1):"–";$("fbs").textContent=L.length+" yorum · ortalama "+avg+"★";
 $("fbl").innerHTML=L.length?L.slice().reverse().map(x=>'<div class="it"><div class="st">'+"★".repeat(x.r)+'<span>'+"★".repeat(5-x.r)+'</span></div><div style="margin:4px 0;white-space:pre-wrap">'+(esc(x.txt)||'<i class="n">(yazı yok)</i>')+'</div><small>'+dt(x.t)+' · '+esc(x.l)+' · '+esc(x.c)+'</small></div>').join(""):'<p class="n">Henüz yorum yok.</p>'}catch(e){$("fbl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;document.querySelectorAll("[data-tab]").forEach(z=>z.classList.toggle("on",z==b));$("tnw").style.display=b.dataset.tab=="nw"?"block":"none";$("tfb").style.display=b.dataset.tab=="fb"?"block":"none";if(b.dataset.tab=="fb")loadFb()};
-function reset(){ED=null;$("t").value="";$("b").value="";$("cnt").textContent=0;$("fh").textContent="Yeni haber";$("pub").textContent="🚀 Yayınla";$("cancel").style.display="none"}
+function setImg(id,src){IMG=id||"";$("imp").style.display=src?"block":"none";$("imv").src=src||"";if(!src)$("imf").value=""}
+$("imf").onchange=async()=>{const f=$("imf").files[0];if(!f)return;try{const bm=await createImageBitmap(f),w=Math.min(1080,bm.width),h=Math.round(bm.height*w/bm.width),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(bm,0,0,w,h);let q=.85,d=c.toDataURL("image/jpeg",q);while(d.length>1500000&&q>.4){q-=.1;d=c.toDataURL("image/jpeg",q)}IMD=d;setImg("",d);IMG="new"}catch(e){msg("Görsel okunamadı")}};
+$("imx").onclick=()=>{IMD="";setImg("","")};
+function reset(){ED=null;IMD="";setImg("","");$("t").value="";$("b").value="";$("cnt").textContent=0;$("fh").textContent="Yeni haber";$("pub").textContent="🚀 Yayınla";$("cancel").style.display="none"}
 $("b").oninput=()=>$("cnt").textContent=$("b").value.length;
-$("pub").onclick=async()=>{const o={a:ED?"upd":"new",id:ED,t:$("t").value,b:$("b").value,lg:$("lg").value,l:$("l").value};if(o.t.trim().length<3||o.b.trim().length<10){msg("Başlık ve metin yaz");return}
-$("pub").disabled=true;try{await op(o);msg(ED?"✅ Güncellendi":"✅ Yayınlandı! Sitede 1 dakika içinde görünür.");reset();load()}catch(e){msg("Hata: "+e.message)}$("pub").disabled=false};
+$("pub").onclick=async()=>{const o={a:ED?"upd":"new",id:ED,t:$("t").value,b:$("b").value,lg:$("lg").value,l:$("l").value,img:IMG=="new"?"":IMG};if(o.t.trim().length<3||o.b.trim().length<10){msg("Başlık ve metin yaz");return}
+$("pub").disabled=true;try{if(IMG=="new"&&IMD){msg("Görsel yükleniyor…");const r=await op({a:"img",d:IMD});o.img=r.id}await op(o);msg(ED?"✅ Güncellendi":"✅ Yayınlandı! Sitede 1 dakika içinde görünür.");reset();load()}catch(e){msg("Hata: "+e.message)}$("pub").disabled=false};
 $("cancel").onclick=reset;
-$("list").onclick=async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.e){const x=ALL.find(z=>z.id==b.dataset.e);if(!x)return;ED=x.id;$("t").value=x.t;$("b").value=x.b;$("lg").value=x.lg;$("l").value=x.l;$("cnt").textContent=x.b.length;$("fh").textContent="Haberi düzenle";$("pub").textContent="💾 Kaydet";$("cancel").style.display="block";scrollTo({top:0,behavior:"smooth"})}
+$("list").onclick=async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.e){const x=ALL.find(z=>z.id==b.dataset.e);if(!x)return;ED=x.id;$("t").value=x.t;$("b").value=x.b;$("lg").value=x.lg;$("l").value=x.l;$("cnt").textContent=x.b.length;IMD="";setImg(x.img||"",x.img?"/img/"+x.img:"");$("fh").textContent="Haberi düzenle";$("pub").textContent="💾 Kaydet";$("cancel").style.display="block";scrollTo({top:0,behavior:"smooth"})}
 if(b.dataset.d){if(!confirm("Bu haber silinsin mi?"))return;try{await op({a:"del",id:b.dataset.d});msg("🗑️ Silindi");load()}catch(e){msg("Hata: "+e.message)}}};
 if(PW)op({a:"login"}).then(start).catch(()=>logout());else logout();
 <\/script></html>`;
@@ -793,3 +815,5 @@ async function scoutJob(env, k, force) {
   const body = rows.length ? { id, t: Date.now(), s: season, rows: rows.slice(0, 40) } : { id, t: Date.now(), s: season, keep: 1 };
   await st.fetch("https://chat/sc-put", { method: "POST", body: JSON.stringify(body) });
 }
+
+Chat.prototype.nwImgDel = async function (id) { const st = this.s.storage, meta = await st.get("img:" + id); if (!meta) return; const ks = ["img:" + id]; for (let i = 0; i < meta.n; i++) ks.push("img:" + id + ":" + i); await st.delete(ks); };
