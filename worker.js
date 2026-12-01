@@ -325,7 +325,7 @@ export class Chat {
     if (u.pathname === "/sc-pg") { if (req.method === "POST") { const t = await req.text(); if (t === "null") await this.s.storage.delete("pg"); else await this.s.storage.put("pg", JSON.parse(t)); return J({ ok: 1 }); } return J((await this.s.storage.get("pg")) || null); }
     if (u.pathname === "/sc-meta") { const m = await this.s.storage.list({ prefix: "s:" }); const o = {}; for (const [k, v] of m) o[k.slice(2)] = { t: v.t || 0, c: (v.rows || []).length, e: v.err || "" }; return J(o); }
     if (u.pathname === "/sc-get") { return J((await this.s.storage.get("s:" + u.searchParams.get("id"))) || null); }
-    if (u.pathname === "/sc-all") { const m = await this.s.storage.list({ prefix: "s:" }); const all = []; for (const v of m.values()) (v.rows || []).forEach(x => all.push(x)); all.sort((a, b) => b.sc - a.sc); return J({ t: Math.max(0, ...[...m.values()].map(v => v.t || 0)), n: m.size, rows: all.slice(0, 100), dg: [...m.values()].map(v => ({ id: v.id, c: (v.rows || []).length, e: v.err || "" })), pg: await this.s.storage.get("pg").then(p => p ? { id: p.id, p: p.p, tot: p.tot, seen: p.seen, rows: p.rows.length, err: p.err } : null) }); }
+    if (u.pathname === "/sc-all") { const m = await this.s.storage.list({ prefix: "s:" }); const all = []; for (const v of m.values()) (v.rows || []).forEach(x => all.push(x)); all.sort((a, b) => b.sc - a.sc); return J({ t: Math.max(0, ...[...m.values()].map(v => v.t || 0)), n: m.size, rows: all.slice(0, 100), dg: [...m.values()].map(v => ({ id: v.id, c: (v.rows || []).length, e: v.err || "" })), pg: await this.s.storage.get("pg").then(p => p ? { id: p.id, p: p.p, tot: p.tot, seen: p.seen, rows: p.rows.length, err: p.err, smp: p.smp } : null) }); }
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
@@ -802,15 +802,18 @@ async function scoutStep(env) {
   let done = false;
   for (let n = 0; n < 4; n++) {
     if (n) await new Promise(r => setTimeout(r, 1500));
-    let j; try { const r = await fetch(UP + "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
+    let j; try { for (let t = 0; t < 2; t++) { const r = await fetch(UP + "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); if (!/rateLimit/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(r => setTimeout(r, 4000)); } } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
     if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) { const es = JSON.stringify(j && j.errors || ""); pg.err = "api p" + pg.p + ": " + es.slice(0, 160); if (/rate|limit|request/i.test(es)) break; pg.f++; done = true; break; }
     pg.tot = Math.min((j.paging && j.paging.total) || 1, 40);
     pg.seen += (j.response || []).length;
     for (const x of j.response || []) {
       const p = x.player || {}, z = (x.statistics || []).find(q => q.league && q.league.id === pg.id) || (x.statistics || [])[0] || {};
-      const bd = p.birth && p.birth.date ? Date.parse(p.birth.date) : NaN; if (isNaN(bd)) continue;
-      const age = Math.floor((Date.now() - bd) / 31557600000); if (age > 21 || age < 14) continue;
-      const g = z.games || {}, min = +g.minutes || 0; if (min < 300) continue;
+      const bd = p.birth && p.birth.date ? Date.parse(p.birth.date) : NaN;
+      const age = !isNaN(bd) ? Math.floor((Date.now() - bd) / 31557600000) : (+p.age || 99);
+      const g = z.games || {}, min = +g.minutes || (+g.appearences || +g.appearances || 0) * 60;
+      if ((pg.smp || (pg.smp = [])).length < 3) pg.smp.push({ n: p.name, bd: p.birth && p.birth.date, age: p.age, min: g.minutes, ap: g.appearences, lid: z.league && z.league.id });
+      if (age > 21 || age < 14) continue;
+      if (min < 300) continue;
       const rt = parseFloat(g.rating) || 0, gl = (z.goals || {}).total || 0, as = (z.goals || {}).assists || 0;
       const per90 = (gl + as) / (min / 90);
       const sc = (rt ? rt : 6.4) + Math.min(min / 1500, 1) * 0.8 + Math.min(per90, 1.2) * 1.2 + (21 - age) * 0.12;
