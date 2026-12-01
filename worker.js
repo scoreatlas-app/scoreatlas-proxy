@@ -189,7 +189,7 @@ export default {
         return new Response(r.body, { status: r.status, headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
       }
       if (req.method === "GET") {
-        if (!env.ADMIN || u.searchParams.get("key") !== env.ADMIN) return new Response("Forbidden", { status: 403 });
+        if (!env.ADMIN || u.searchParams.get("key") !== env.ADMIN) return new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="font:18px -apple-system,system-ui,sans-serif;padding:28px;background:#f3f8f4;color:#0b2b17"><h1 style="font-size:22px">🔒 Feedback-pagina</h1><p>${!env.ADMIN ? "Er is nog geen <b>ADMIN</b>-code ingesteld in Cloudflare (Settings → Variables and Secrets)." : u.searchParams.get("key") ? "Deze code klopt niet. Let op hoofdletters en spaties." : "Zet je code achter de link: <b>/feedback?key=JOUWCODE</b>"}</p>`, { status: 403, headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
         const r = await st.fetch("https://chat/fb-list");
         const L = await r.json();
         const esc = x => String(x == null ? "" : x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -200,6 +200,25 @@ export default {
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
       }
       return new Response("Method", { status: 405, headers: cors });
+    }
+    if (u.pathname === "/news") {
+      // Openbare lijst met eigen nieuwsberichten (geschreven via /haber-yaz)
+      if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
+      const r = await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-list");
+      return new Response(r.body, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=30" } });
+    }
+    if (u.pathname === "/haber-yaz") {
+      // Beheerpaneel om zelf nieuws te schrijven. Alleen met de ADMIN-code.
+      const H = { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+      if (!env.ADMIN || u.searchParams.get("key") !== env.ADMIN) return new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="font:18px -apple-system,system-ui,sans-serif;padding:28px;background:#f3f8f4;color:#0b2b17"><h1 style="font-size:22px">🔒 Haber paneli</h1><p>Linkin sonuna kodunu ekle: <b>/haber-yaz?key=KODUN</b></p>`, { status: 403, headers: H });
+      if (!env.CHAT) return new Response("Opslag niet beschikbaar", { status: 501 });
+      const st = env.CHAT.get(env.CHAT.idFromName("__news"));
+      if (req.method === "POST") {
+        const t = await req.text(); if (t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413 });
+        const r = await st.fetch("https://chat/nw-op", { method: "POST", body: t });
+        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
+      }
+      return new Response(NEWS_PANEL, { headers: H });
     }
     if (u.pathname.startsWith("/push/")) {
       const JJ = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
@@ -273,6 +292,7 @@ export class Chat {
     if (u.pathname === "/am") return this.am(req, ip, J);
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
+    if (u.pathname.startsWith("/nw-")) return this.nw(u.pathname, req, J);
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
@@ -623,3 +643,56 @@ async function pushEvents(env, st, fx, act, send) {
   }
   await st.fetch("https://chat/push-ev", { method: "POST", body: JSON.stringify(nx) });
 }
+
+// ---- Eigen nieuws (kamer "__news"): max 300 berichten ----
+Chat.prototype.nw = async function (path, req, J) {
+  const st = this.s.storage;
+  let L = (await st.get("n")) || [];
+  if (path === "/nw-list") return J(L.filter(x => !x.draft).slice(-100).reverse());
+  if (path !== "/nw-op") return J({ error: "Bad request" }, 400);
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return J({ error: "Bad request" }, 400); }
+  const clean = (x, n) => String(x == null ? "" : x).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, "").trim().slice(0, n);
+  const LGS = ["gen", "sl", "pl", "ll", "sa", "bl", "l1", "ed", "eu", "tk", "pt", "tr"], LNS = ["all", "tr", "nl", "en"];
+  if (b.a === "all") return J(L.slice().reverse());
+  if (b.a === "new" || b.a === "upd") {
+    const t = clean(b.t, 160), body = clean(b.b, 6000);
+    if (t.length < 3 || body.length < 10) return J({ error: "Başlık ve metin gerekli" }, 400);
+    const o = { t, b: body, lg: LGS.includes(b.lg) ? b.lg : "gen", l: LNS.includes(b.l) ? b.l : "all" };
+    if (b.a === "new") { L.push({ id: crypto.randomUUID().slice(0, 8), ts: Date.now(), ...o }); if (L.length > 300) L = L.slice(-300); }
+    else { const x = L.find(z => z.id === b.id); if (!x) return J({ error: "Bulunamadı" }, 404); Object.assign(x, o, { up: Date.now() }); }
+    await st.put("n", L); return J({ ok: 1 });
+  }
+  if (b.a === "del") { L = L.filter(z => z.id !== b.id); await st.put("n", L); return J({ ok: 1 }); }
+  return J({ error: "Bad request" }, 400);
+};
+const NEWS_PANEL = `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Haber paneli</title>
+<style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;background:#f3f8f4;color:#0b2b17}header{background:#0A5A33;color:#fff;padding:16px 18px;border-bottom:5px solid #F7D217}header b{font-size:20px}
+main{padding:16px;max-width:680px;margin:auto}.c{background:#fff;border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 1px 4px #0001}label{display:block;font-weight:700;font-size:14px;margin:10px 0 4px}
+input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2dc;border-radius:12px;padding:11px;font:inherit;background:#fff}textarea{min-height:220px;resize:vertical;line-height:1.5}
+.r{display:flex;gap:10px}.r>div{flex:1}button{border:0;border-radius:24px;padding:12px 20px;font:inherit;font-weight:800;cursor:pointer}.p{background:#16a24a;color:#fff;width:100%;margin-top:14px;font-size:17px}
+.g{background:#eef3f0;color:#123}.d{background:#fde8e8;color:#b42318}.it{border-top:1px solid #e6eee9;padding:12px 0}.it:first-child{border:0}.it b{display:block;font-size:16px}.it small{color:#6b7a72}.it .r{margin-top:8px}.it button{padding:8px 14px;font-size:14px}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0b2b17;color:#fff;padding:10px 18px;border-radius:20px;display:none}.n{font-size:13px;color:#6b7a72;margin-top:4px}</style>
+<header><b>✍️ ScoreAtlas · Haber paneli</b></header><main>
+<div class="c"><b id="fh" style="font-size:18px">Yeni haber</b>
+<label>Başlık</label><input id="t" maxlength="160" placeholder="Örn: Fenerbahçe'de transfer hareketliliği">
+<label>Metin</label><textarea id="b" maxlength="6000" placeholder="Haberi buraya yaz. Paragraflar arasında boş satır bırak."></textarea><div class="n"><span id="cnt">0</span> / 6000</div>
+<div class="r"><div><label>Lig</label><select id="lg"><option value="gen">Genel</option><option value="tr">Türk futbolu</option><option value="sl">Süper Lig</option><option value="tk">Türkiye Kupası</option><option value="eu">UEFA</option><option value="pl">Premier League</option><option value="ll">La Liga</option><option value="sa">Serie A</option><option value="bl">Bundesliga</option><option value="l1">Ligue 1</option><option value="ed">Eredivisie</option><option value="pt">Portekiz</option></select></div>
+<div><label>Dil (kimler görsün)</label><select id="l"><option value="tr">🇹🇷 Türkçe okuyanlar</option><option value="nl">🇳🇱 Hollandaca</option><option value="en">🇬🇧 İngilizce</option><option value="all">🌍 Herkes</option></select></div></div>
+<button class="p" id="pub">🚀 Yayınla</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Vazgeç</button></div>
+<div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></main><div id="msg"></div>
+<script>
+const K=new URLSearchParams(location.search).get("key"),U=location.pathname+"?key="+encodeURIComponent(K);let ED=null,ALL=[];
+const $=i=>document.getElementById(i),esc=x=>String(x).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const msg=t=>{const m=$("msg");m.textContent=t;m.style.display="block";clearTimeout(m._t);m._t=setTimeout(()=>m.style.display="none",2500)};
+async function op(o){const r=await fetch(U,{method:"POST",body:JSON.stringify(o)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+const LG={gen:"Genel",tr:"Türk futbolu",sl:"Süper Lig",tk:"Türkiye Kupası",eu:"UEFA",pl:"Premier League",ll:"La Liga",sa:"Serie A",bl:"Bundesliga",l1:"Ligue 1",ed:"Eredivisie",pt:"Portekiz"};
+async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+new Date(x.ts).toLocaleString("tr-TR",{timeZone:"Europe/Amsterdam"})+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">Liste yüklenemedi: '+esc(e.message)+'</p>'}}
+function reset(){ED=null;$("t").value="";$("b").value="";$("cnt").textContent=0;$("fh").textContent="Yeni haber";$("pub").textContent="🚀 Yayınla";$("cancel").style.display="none"}
+$("b").oninput=()=>$("cnt").textContent=$("b").value.length;
+$("pub").onclick=async()=>{const o={a:ED?"upd":"new",id:ED,t:$("t").value,b:$("b").value,lg:$("lg").value,l:$("l").value};if(o.t.trim().length<3||o.b.trim().length<10){msg("Başlık ve metin yaz");return}
+$("pub").disabled=true;try{await op(o);msg(ED?"✅ Güncellendi":"✅ Yayınlandı! Sitede 1 dakika içinde görünür.");reset();load()}catch(e){msg("Hata: "+e.message)}$("pub").disabled=false};
+$("cancel").onclick=reset;
+$("list").onclick=async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.e){const x=ALL.find(z=>z.id==b.dataset.e);if(!x)return;ED=x.id;$("t").value=x.t;$("b").value=x.b;$("lg").value=x.lg;$("l").value=x.l;$("cnt").textContent=x.b.length;$("fh").textContent="Haberi düzenle";$("pub").textContent="💾 Kaydet";$("cancel").style.display="block";scrollTo({top:0,behavior:"smooth"})}
+if(b.dataset.d){if(!confirm("Bu haber silinsin mi?"))return;try{await op({a:"del",id:b.dataset.d});msg("🗑️ Silindi");load()}catch(e){msg("Hata: "+e.message)}}};
+load();
+<\/script></html>`;
