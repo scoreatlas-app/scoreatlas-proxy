@@ -379,16 +379,17 @@ export default {
       const LG = new Set([203, 204, 206, 39, 40, 45, 48, 140, 143, 135, 137, 78, 81, 61, 66, 88, 90, 94, 96, 144, 2, 3, 848]);
       const fp = "/fixtures?date=" + d; let j = null; const hc = await caches.default.match(new Request(UP + fp)); if (hc) { try { j = await hc.json(); } catch (e) {} }
       if (!j) j = await twGet(env, fp, 1800);
-      const F = (j.response || []).filter(x => LG.has(x.league.id) && ["FT", "AET", "PEN"].includes(x.fixture.status.short)).slice(0, 40);
+      const F = (j.response || []).filter(x => LG.has(x.league.id) && ["FT", "AET", "PEN"].includes(x.fixture.status.short));
+      const o0 = +u.searchParams.get("o") || 0, k0 = Math.min(6, +u.searchParams.get("k") || 5), tot = F.length; F.splice(0, o0); F.splice(k0);
       const out = []; let i = 0;
       const one = async x => { const q = { id: x.fixture.id, lid: x.league.id, hid: x.teams.home.id, aid: x.teams.away.id, ts: x.fixture.timestamp, h: x.teams.home.name, a: x.teams.away.name, cc };
         const ck = new Request("https://hlcache.scoreatlas/fx4/" + q.id + "/" + cc), hit = await caches.default.match(ck); let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
         if (!Array.isArray(L)) { let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {} const seen = new Set(); L = [...A, ...B].filter(z => z && z.v && !seen.has(z.v) && seen.add(z.v)).slice(0, 8); ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 10800 : 180) } }))); }
         out.push({ lg: x.league.name, m: q.h + " - " + q.a, ok: L.length > 0, c: (L[0] || {}).c || "" }); };
-      const W = async () => { while (i < F.length) { const x = F[i++]; try { await one(x); } catch (e) { out.push({ lg: x.league.name, m: x.teams.home.name + " - " + x.teams.away.name, ok: false, err: 1 }); } } };
-      await Promise.all([W(), W(), W(), W()]);
+      const W = async () => { while (i < F.length) { const x = F[i++]; try { await one(x); } catch (e) { out.push({ lg: x.league.name, m: x.teams.home.name + " - " + x.teams.away.name, ok: false, err: String(e && e.message || e).slice(0, 80) }); } } };
+      await Promise.all([W(), W()]);
       out.sort((p, q) => p.lg.localeCompare(q.lg));
-      return new Response(JSON.stringify({ d, cc, n: out.length, met: out.filter(x => x.ok).length, L: out }), { headers: H });
+      return new Response(JSON.stringify({ d, cc, tot, o: o0, n: out.length, met: out.filter(x => x.ok).length, L: out }), { headers: H });
     }
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
