@@ -1,6 +1,7 @@
 // ScoreAtlas proxy (Cloudflare Worker)
 // Secret: API_KEY (jouw API-Football key). Optioneel variabele: ALLOW = "https://scoreatlas.org"
 const UP = "https://v3.football.api-sports.io";
+const UPF = new Map(); // lopende upstream-verzoeken (per isolate), zodat gelijktijdige identieke verzoeken er één delen
 // Hoe lang een antwoord als "vers" geldt (seconden). Langer = minder API-verbruik en sneller.
 const dayOff = p => { const m = p.match(/[?&]date=(\d{4}-\d{2}-\d{2})/); if (!m) return null; return Math.round((Date.parse(m[1] + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 864e5); };
 const oldSeason = p => { const m = p.match(/[?&]season=(\d{4})/); return m ? new Date().getUTCFullYear() - +m[1] : -1; };
@@ -517,7 +518,7 @@ export default {
     const key = new Request(UP + path);
     const T = (FIN && !/live=/.test(path) ? 21600 : ttl(path)) * 1000;
     // Haalt vers antwoord op bij API-Football; bewaart het 6 uur (als "oud" antwoord blijft het bruikbaar)
-    const fetchOnce = async (tries) => {
+    const fetchOnce0 = async (tries) => {
       let up, txt;
       for (let i = 0; i < tries; i++) {
         up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
@@ -532,6 +533,8 @@ export default {
       }
       return { txt, status: up.status, ok: up.ok && !bad };
     };
+    // Zelfde verzoek al onderweg naar API-Football? Dan daarop wachten i.p.v. een tweede upstream-call
+    const fetchOnce = (tries) => { const k = T + path; let pr = UPF.get(k); if (!pr) { pr = fetchOnce0(tries).finally(() => UPF.delete(k)); UPF.set(k, pr); } return pr; };
     const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
