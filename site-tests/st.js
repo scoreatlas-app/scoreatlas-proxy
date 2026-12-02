@@ -1,5 +1,5 @@
 const {chromium}=require('/opt/npm-tools/node_modules/playwright');const fs=require('fs');const html=fs.readFileSync('/home/claude/repo2/index.html','utf8');
-(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});const p=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});const er=[];p.on('pageerror',e=>er.push(e.message));
+(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});const p=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});await p.addInitScript(()=>{try{localStorage.setItem('sahl1','1')}catch(e){}});const er=[];p.on('pageerror',e=>er.push(e.message));
 await p.addInitScript(()=>{localStorage.setItem('lsck','1')});
 await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname=='scoreatlas.org')return r.fulfill({body:html,contentType:'text/html'});if(u.hostname.includes('api-sports'))return r.fulfill({status:404,body:''});return r.fulfill({body:JSON.stringify({errors:[],response:[]}),contentType:'application/json',headers:{'access-control-allow-origin':'*'}})});
 await p.goto('https://scoreatlas.org/?hl=tr');await p.waitForTimeout(2000);
