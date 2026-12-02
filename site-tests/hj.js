@@ -1,0 +1,12 @@
+const {chromium}=require('/opt/npm-tools/node_modules/playwright');const fs=require('fs');const html=fs.readFileSync('/home/claude/repo2/index.html','utf8');const ts=Math.floor(Date.now()/1000)-4*3600;
+const ev=[];for(let i=1;i<40;i++)ev.push({time:{elapsed:i*2},team:{id:i%2+1},player:{name:'Player '+i},assist:{},type:'Card',detail:'Yellow Card'});
+const fx=(id)=>({fixture:{id,date:new Date(ts*1000).toISOString(),timestamp:ts,status:{short:'FT',elapsed:90},venue:{name:'Çorum City Stadium',city:'Kunlun'},referee:'X'},league:{id:203,name:'Süper Lig',country:'Turkey',logo:'',season:2026,round:'Regular Season - 13'},teams:{home:{id:1,name:'Çorum FK'},away:{id:2,name:'Kocaelispor'}},goals:{home:0,away:1},score:{halftime:{home:0,away:1}},events:ev});
+(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});const p=await b.newPage({viewport:{width:390,height:844}});const er=[];p.on('pageerror',e=>er.push(e.message));
+await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname=='scoreatlas.org')return r.fulfill({body:html,contentType:'text/html'});if(u.pathname=='/hl'){await new Promise(z=>setTimeout(z,3000));return r.fulfill({body:JSON.stringify({v:'abcdefghijk',t:'Çorum FK - Kocaelispor özet',c:'beIN'}),contentType:'application/json',headers:{'access-control-allow-origin':'*'}})}let resp=[];if(u.pathname=='/fixtures')resp=[fx(5)];return r.fulfill({body:JSON.stringify({errors:[],response:resp}),contentType:'application/json',headers:{'access-control-allow-origin':'*'}})});
+await p.goto('https://scoreatlas.org/?hl=de');await p.waitForTimeout(2500);
+await p.click('[data-id="5"]');await p.waitForTimeout(700);
+const pick=()=>p.evaluate(()=>{const e=document.getElementById('sh');const t=document.elementFromPoint(200,500);return {st:Math.round(e.scrollTop),y:(t.textContent||'').trim().slice(0,40),hl:!!e.querySelector('.hlv'),txt:e.textContent.includes('Kunlun')}});
+await p.evaluate(()=>{document.getElementById('sh').scrollTop=600});await p.waitForTimeout(200);
+console.log('before',await pick());await p.waitForTimeout(3500);console.log('after',await pick());
+await p.click('[data-x], .navb').catch(()=>{});await p.waitForTimeout(400);await p.click('[data-id="5"]');await p.waitForTimeout(500);console.log('reopen',await pick());
+console.log('ERR',er);await b.close()})();

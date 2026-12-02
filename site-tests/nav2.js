@@ -1,0 +1,15 @@
+const {chromium}=require('/opt/npm-tools/node_modules/playwright');const fs=require('fs');const html=fs.readFileSync('/home/claude/repo2/index.html','utf8');const ts=Math.floor(Date.now()/1000)+120;
+const fx=(id)=>({fixture:{id,date:new Date(ts*1000).toISOString(),timestamp:ts,status:{short:'FT',elapsed:90},venue:{}},league:{id:39,name:'Premier League',country:'England',logo:'',season:2026,round:'Regular Season - 13'},teams:{home:{id:1,name:'Coventry'},away:{id:2,name:'Ipswich'}},goals:{home:2,away:0},score:{halftime:{home:1,away:0}}});
+(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});const p=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});const er=[];p.on('pageerror',e=>er.push(e.message));
+await p.addInitScript(()=>{localStorage.setItem('lsck','1')});
+await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname=='scoreatlas.org')return r.fulfill({body:html,contentType:'text/html'});let resp=[];if(u.pathname=='/fixtures'&&(u.searchParams.get('date')||u.searchParams.get('id')))resp=[fx(5)];return r.fulfill({body:JSON.stringify({errors:[],response:resp}),contentType:'application/json',headers:{'access-control-allow-origin':'*'}})});
+await p.goto('https://scoreatlas.org/?hl=tr');await p.waitForTimeout(2500);
+await p.click('[data-id="5"]');await p.waitForTimeout(1200);
+console.log('navb',await p.$$eval('.navb',x=>x.map(e=>e.textContent)),'x visible',await p.$$eval('[data-x]',x=>x.filter(e=>e.offsetParent).length));
+await p.screenshot({path:'/home/claude/pw/nav2.png'});
+await p.evaluate(()=>openTeam(1));await p.waitForTimeout(800);await p.screenshot({path:'/home/claude/pw/nav3.png'});
+await p.click('.navb');await p.waitForTimeout(800);console.log('back->open',await p.evaluate(()=>open));
+await p.click('.navb');await p.waitForTimeout(800);console.log('closed',await p.evaluate(()=>$("ov").hidden));
+await p.evaluate(()=>{$("ov").hidden=false;refView(203,2026,"Süper Lig")});await p.waitForTimeout(1200);console.log('league navb',await p.$$eval('.navb',x=>x.length));
+await p.click('.navb');await p.waitForTimeout(500);console.log('closed2',await p.evaluate(()=>$("ov").hidden));
+console.log('ERR',er);await b.close()})();

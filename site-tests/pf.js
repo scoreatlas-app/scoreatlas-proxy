@@ -1,0 +1,11 @@
+const {chromium}=require('/opt/npm-tools/node_modules/playwright');const fs=require('fs');const html=fs.readFileSync('/home/claude/repo2/index.html','utf8');
+(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});const p=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});const er=[];p.on('pageerror',e=>er.push(e.message));
+await p.addInitScript(()=>{localStorage.setItem('lsck','1')});
+await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname=='scoreatlas.org')return r.fulfill({body:html,contentType:'text/html'});if(u.hostname.includes('api-sports'))return r.fulfill({status:404,body:''});
+let resp=[];if(u.pathname=='/transfers')resp=[{transfers:[{date:'2023-07-06',type:'€ 20M',teams:{out:{id:611,name:'Fenerbahçe'},in:{id:541,name:'Real Madrid'}}},{date:'2021-07-01',type:'N/A',teams:{out:{id:6115,name:'Fenerbahçe U19'},in:{id:611,name:'Fenerbahçe'}}}]}];
+if(u.pathname=='/players/profiles')resp=[{player:{id:291964,name:'A. Güler',firstname:'Arda',lastname:'Güler',age:21,birth:{date:'2005-02-25',place:'Altındağ',country:'Türkiye'},nationality:'Türkiye',height:'176',weight:'68',number:15,position:'Midfielder'}}];
+return r.fulfill({body:JSON.stringify({errors:[],response:resp}),contentType:'application/json',headers:{'access-control-allow-origin':'*'}})});
+await p.goto('https://scoreatlas.org/?hl=tr');await p.waitForTimeout(2000);
+await p.evaluate(()=>openPlayerX({id:291964,name:'A. Güler'}));await p.waitForTimeout(1500);await p.click('[data-ptab="p"]');await p.waitForTimeout(1200);await p.screenshot({path:'/home/claude/pw/pf.png'});
+await p.evaluate(()=>{SR={c:[{name:'José Mourinho',nationality:'Portugal',age:63,team:{id:611,name:'Fenerbahçe'},career:[{team:{id:611,name:'Fenerbahçe'},start:'2024-06-01',end:null},{team:{id:497,name:'AS Roma'},start:'2021-07-01',end:'2024-01-16'}]}],p:[],t:[]};openCoach(0)});await p.waitForTimeout(500);await p.screenshot({path:'/home/claude/pw/pf2.png'});
+console.log('ERR',er);await b.close()})();

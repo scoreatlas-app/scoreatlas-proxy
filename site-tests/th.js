@@ -1,0 +1,13 @@
+const {chromium}=require('/opt/npm-tools/node_modules/playwright');const fs=require('fs');const html=fs.readFileSync('/home/claude/repo2/index.html','utf8');const ts=Math.floor(Date.now()/1000)+120;
+const club=process.argv[2]||'fb';
+const ev=[{time:{elapsed:42},team:{id:1},player:{name:'B. Thomas-Asante'},assist:{},type:'Goal',detail:'Normal Goal'}];
+const fx=(id,st,el)=>({fixture:{id,date:new Date(ts*1000).toISOString(),timestamp:ts,status:{short:st,elapsed:el},venue:{}},league:{id:206,name:'Türkiye Kupası',country:'Turkey',logo:'',season:2026,round:'4th Round'},teams:{home:{id:1,name:'Gaziantep FK'},away:{id:2,name:'Aliağa FAŞ'}},goals:{home:6,away:0},score:{halftime:{home:3,away:0}},events:ev});
+(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});const p=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});const er=[];p.on('pageerror',e=>er.push(e.message));
+await p.addInitScript(c=>{try{localStorage.setItem('sa_club',c);localStorage.setItem('lsck','1')}catch(e){}},club);
+await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.hostname=='scoreatlas.org')return r.fulfill({body:html,contentType:'text/html'});let resp=[];if(u.pathname=='/fixtures/events')resp=ev;else if(u.pathname=='/fixtures')resp=[fx(5,'FT',90),fx(6,'2H',70)];return r.fulfill({body:JSON.stringify({errors:[],response:resp}),contentType:'application/json',headers:{'access-control-allow-origin':'*'}})});
+await p.goto('https://scoreatlas.org/?hl=tr');await p.waitForTimeout(2500);
+await p.screenshot({path:`/home/claude/pw/th-${club}-1.png`});
+console.log('decls',await p.evaluate(()=>CLXD.length));
+await p.click('[data-id="5"]');await p.waitForTimeout(1500);await p.screenshot({path:`/home/claude/pw/th-${club}-2.png`});
+await p.evaluate(()=>{const z=(t,tid,l,ty,a,s,g,as,y,r)=>({t,tid,l,ty,a,s,m:a*70,g,as,y,r,rt:7});PL={id:1,name:'A. Güler',prof:{name:'A. Güler',number:15,position:'Midfielder'},tab:'c',flt:'t',ys:[2026,2025],seas:{2026:[z('Real Madrid',541,'La Liga','League',14,12,3,6,1,0)],2025:[z('Real Madrid',541,'La Liga','League',40,30,5,10,2,1)]}};$("ov").hidden=false;plDraw()});await p.waitForTimeout(600);await p.screenshot({path:`/home/claude/pw/th-${club}-3.png`});
+console.log('ERR',er);await b.close()})();
