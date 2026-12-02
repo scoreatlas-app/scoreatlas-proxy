@@ -410,7 +410,9 @@ export default {
       const BTRs = new Set(["UCPe9vNjHF1kEExT5kHwc7aw", "UCzzylIZKbeIDhohxAaQFy1Q", "UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"]);
       // Zenders met rechten in één land/regio: alleen daar tonen
       const HOME = { "UCqZQlzSHbVJrwrn5XvzrzcA": "US", "UC0YatYmg5JRYzXJPxIdRd8g": "US CA", "UCET00YnetHT7tOpu12v8jxg": "US", "UC6c1z7bA__85CIWZ_jpCK-Q": "US", "UC4i_9WvfPRTuRWEaWyfKuFw": "GB IE", "UCNAf1k0yIjyGu3k9BwAg3lg": "GB IE", "UC_VsQmcsFWUhGn3DTwiO8bg": "DE AT CH", "UCXnPiEv1DoUCDAqDUXT9shQ": "NL BE" };
-      const homeOk = x => !HOME[x.cid] || !cc || HOME[x.cid].split(" ").includes(cc);
+      // beIN SPORTS Türkiye heeft voor buitenlandse competities alleen rechten in Turkije (YouTube blokkeert die video's elders)
+      const trOnly = x => x.cid === BTR && ![203, 204, 205, 206].includes(q.lid);
+      const homeOk = x => (!trOnly(x) || !cc || cc === "TR") && (!HOME[x.cid] || !cc || HOME[x.cid].split(" ").includes(cc));
       const rank = x => (HOME[x.cid] && cc && HOME[x.cid].split(" ").includes(cc)) || (cc === "TR" && BTRs.has(x.cid)) ? 0 : x.club ? 1 : HOME[x.cid] ? 3 : 2;
       const C = L.slice().sort((a, b) => rank(a) - rank(b));
       let pick = null, alt = null;
