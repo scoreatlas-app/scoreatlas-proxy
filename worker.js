@@ -28,7 +28,7 @@ const ttl = p => {
 
 // ---- Maç özetleri: resmi YouTube-kanalen (alleen insluiten via YouTube-speler, niets kopiëren) ----
 const BTR = "UCPe9vNjHF1kEExT5kHwc7aw", ESPNNL = "UCXnPiEv1DoUCDAqDUXT9shQ", GOLAZO = ["UCET00YnetHT7tOpu12v8jxg", "UCf8YPuOWXlpTS7RibaJlP4g", "UC4i_9WvfPRTuRWEaWyfKuFw"];
-const HLC = { 203: [BTR, "UC0YatYmg5JRYzXJPxIdRd8g"], 204: [BTR], 205: ["UCzzylIZKbeIDhohxAaQFy1Q"], 206: ["UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"], 39: [BTR, "UCqZQlzSHbVJrwrn5XvzrzcA", "@premierleague"], 140: ["UCTv-XvfzLX3i4IGWAm4sbmA"], 78: ["UC6UL29enLNe4mqwTfAyeNuw"], 135: ["UCBJeMCIeLQos7wacox4hmLQ"], 61: ["UCQsH5XtIc9hONE1BQjucM0g"], 88: [ESPNNL], 89: [ESPNNL], 90: [ESPNNL], 2: GOLAZO, 3: GOLAZO, 848: GOLAZO };
+const HLC = { 203: [BTR, "UC0YatYmg5JRYzXJPxIdRd8g"], 204: [BTR], 205: ["UCzzylIZKbeIDhohxAaQFy1Q"], 206: ["UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"], 39: [BTR, "UC_VsQmcsFWUhGn3DTwiO8bg", "UCNAf1k0yIjyGu3k9BwAg3lg", "UCqZQlzSHbVJrwrn5XvzrzcA", "@premierleague"], 140: ["UCTv-XvfzLX3i4IGWAm4sbmA"], 78: ["UC6UL29enLNe4mqwTfAyeNuw"], 135: ["UCBJeMCIeLQos7wacox4hmLQ"], 61: ["UCQsH5XtIc9hONE1BQjucM0g"], 88: [ESPNNL], 89: [ESPNNL], 90: [ESPNNL], 2: GOLAZO, 3: GOLAZO, 848: GOLAZO };
 const HLT = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
 const HLW = /\b(ozet|ozeti|highlights?|resumen|zusammenfassung|samenvatting|sintesi|resume|goller|all goals|extended)\b/;
 const HLG = new Set("fc cf sk fk as ac sc afc cd ud rc sv vfb vfl tsg fsv club de city united real sporting spor calcio town athletic".split(" "));
@@ -290,7 +290,7 @@ export default {
     }
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
-      const H = { ...cors, "content-type": "application/json" };
+      const H = { ...cors, "content-type": "application/json; charset=utf-8" };
       const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("v:")) { const a = await hlAvail(dgv.slice(2), String((req.cf && req.cf.country) || "")); return new Response(JSON.stringify({ ...a, cc: req.cf && req.cf.country, colo: req.cf && req.cf.colo }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
