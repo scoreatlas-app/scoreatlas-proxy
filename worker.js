@@ -117,7 +117,7 @@ async function hlAvail(v, cc) {
 async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
   const hit = await c.match(key); if (hit) { try { return await hit.json(); } catch (e) {} }
-  const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } }); const j = await r.json();
+  let j; for (let t = 0; t < 4; t++) { const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); if (!/too many|rate/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(z => setTimeout(z, 2500 * (t + 1))); }
   if (j && j.errors && Object.keys(j.errors).length) TWERR.e = TWERR.e || JSON.stringify(j.errors).slice(0, 200);
   if (!(j && j.errors && Object.keys(j.errors).length)) await c.put(key, new Response(JSON.stringify(j), { headers: { "Cache-Control": "public, max-age=" + ttlS } }));
   return j;
@@ -367,7 +367,8 @@ export default {
       // Haftanın 11'i: /totw?league=203&round=13 (zonder round = laatste gespeelde ronde); &json=1 geeft de gegevens
       const lg = +u.searchParams.get("league") || 203, now = new Date(), season = +u.searchParams.get("season") || (now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1), rnd = +u.searchParams.get("round") || 0;
       if (!u.searchParams.get("json")) return new Response(TOTW_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
-      let d; try { d = await totwData(env, lg, season, rnd); } catch (e) { d = { err: String(e && e.message || e) }; }
+      const tk = new Request("https://totw.cache.scoreatlas/res/" + lg + "/" + season + "/" + rnd), th = await caches.default.match(tk); let d = null; if (th) { try { d = await th.json(); } catch (e) {} }
+      if (!d) { try { d = await totwData(env, lg, season, rnd); } catch (e) { d = { err: String(e && e.message || e) }; } if (d && d.n && !d.e && !d.err) ctx.waitUntil(caches.default.put(tk, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=" + (rnd ? 86400 : 3600) } }))); }
       return new Response(JSON.stringify(d), { headers: { ...cors, "content-type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
     }
     if (u.pathname === "/hl") {
