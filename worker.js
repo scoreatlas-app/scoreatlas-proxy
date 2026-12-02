@@ -113,6 +113,68 @@ async function hlAvail(v, cc) {
 
 
 
+// ---- ScoreAtlas Haftanın 11'i: beste spelers van een speelronde op basis van API-Football-cijfers ----
+async function twGet(env, path, ttlS) {
+  const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
+  const hit = await c.match(key); if (hit) { try { return await hit.json(); } catch (e) {} }
+  const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } }); const j = await r.json();
+  if (!(j && j.errors && Object.keys(j.errors).length)) await c.put(key, new Response(JSON.stringify(j), { headers: { "Cache-Control": "public, max-age=" + ttlS } }));
+  return j;
+}
+async function totwData(env, lg, season, rnd) {
+  const FIN = ["FT", "AET", "PEN"];
+  let rounds = []; if (!rnd) { const j = await twGet(env, "/fixtures/rounds?league=" + lg + "&season=" + season, 21600); rounds = (j.response || []).filter(r => /Regular Season/i.test(r)); }
+  let R = rnd ? "Regular Season - " + rnd : null, fx = [];
+  const load = async r => ((await twGet(env, "/fixtures?league=" + lg + "&season=" + season + "&round=" + encodeURIComponent(r), 1800)).response || []);
+  if (!R) { // laatste ronde waarvan (bijna) alle wedstrijden gespeeld zijn
+    for (let i = rounds.length - 1; i >= 0; i--) { const L = await load(rounds[i]); const f = L.filter(x => FIN.includes(x.fixture.status.short)).length; if (L.length && f >= L.length * 0.8) { R = rounds[i]; fx = L; break; } if (rounds.length - i > 4) break; }
+  } else fx = await load(R);
+  fx = fx.filter(x => FIN.includes(x.fixture.status.short));
+  const P = [];
+  for (const f of fx) {
+    const j = await twGet(env, "/fixtures/players?fixture=" + f.fixture.id, 86400);
+    for (const t of (j.response || [])) for (const p of (t.players || [])) {
+      const s = (p.statistics || [])[0] || {}, g = s.games || {}, rt = parseFloat(g.rating);
+      if (!rt || (g.minutes || 0) < 45) continue;
+      P.push({ id: p.player.id, n: p.player.name, ph: p.player.photo, pos: g.position || "M", rt, gl: (s.goals || {}).total || 0, as: (s.goals || {}).assists || 0, tid: t.team.id, tn: t.team.name, tl: t.team.logo, fx: f.fixture.id });
+    }
+  }
+  const pick = (pos, n) => P.filter(p => p.pos === pos).sort((a, b) => b.rt - a.rt || (b.gl + b.as) - (a.gl + a.as)).slice(0, n);
+  const XI = { F: pick("F", 3), M: pick("M", 3), D: pick("D", 4), G: pick("G", 1) };
+  const all = [...XI.F, ...XI.M, ...XI.D, ...XI.G]; const best = all.slice().sort((a, b) => b.rt - a.rt)[0];
+  const l0 = (fx[0] || {}).league || {};
+  return { league: l0.name || "", logo: l0.logo || "", season, round: (R || "").replace(/\D+/g, " ").trim().split(" ").pop() || "", n: fx.length, best: best ? best.id : 0, XI };
+}
+const TOTW_HTML = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ScoreAtlas · Haftanın 11'i</title>
+<style>body{margin:0;background:#0b3d1f;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;text-align:center}canvas{width:100%;max-width:540px;height:auto;display:block;margin:12px auto;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.4)}button{font:inherit;font-weight:800;font-size:17px;padding:13px 22px;border:0;border-radius:999px;background:#fff;color:#0b4d26;margin:6px}p{opacity:.8;font-size:13px;margin:6px 16px 18px}</style></head><body>
+<canvas id="c" width="1080" height="1350"></canvas><div><button id="dl">⬇️ PNG indir</button><button id="sh">📤 Paylaş</button></div><p id="m">Yükleniyor…</p>
+<script>
+const q=new URLSearchParams(location.search);q.set("json","1");
+const img=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.crossOrigin="anonymous";i.onload=()=>r(i);i.onerror=()=>r(null);i.src="/totw-img?u="+encodeURIComponent(u)});
+(async()=>{const d=await (await fetch("/totw?"+q)).json();const c=document.getElementById("c"),x=c.getContext("2d"),W=1080,H=1350;
+if(!d.XI||!d.XI.G){document.getElementById("m").textContent="Veri bulunamadı.";return}
+const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,"#1fb85a");g.addColorStop(.5,"#0e7a37");g.addColorStop(1,"#073d1e");x.fillStyle=g;x.fillRect(0,0,W,H);
+for(let i=0;i<13;i++){x.fillStyle=i%2?"rgba(255,255,255,.03)":"rgba(255,255,255,0)";x.fillRect(70,240+i*79,W-140,79)}
+x.strokeStyle="rgba(255,255,255,.35)";x.lineWidth=4;const L=70,T=240,R=W-70,B=1265;x.strokeRect(L,T,R-L,B-T);x.beginPath();x.moveTo(L,(T+B)/2);x.lineTo(R,(T+B)/2);x.stroke();x.beginPath();x.arc(W/2,(T+B)/2,95,0,7);x.stroke();x.strokeRect(W/2-210,B-170,420,170);x.strokeRect(W/2-100,B-70,200,70);x.strokeRect(W/2-210,T,420,170);
+const lg=await img(d.logo);
+x.fillStyle="#fff";x.beginPath();x.roundRect(60,48,96,96,22);x.fill();if(lg)x.drawImage(lg,70,58,76,76);
+x.textAlign="left";x.font="800 30px system-ui";x.fillStyle="#facc15";x.fillText((d.league||"").toUpperCase()+" · "+d.round+". HAFTA",180,82);
+x.font="900 62px system-ui";x.fillStyle="#fff";x.fillText("Haftanın 11'i",180,148);
+x.textAlign="right";x.font="900 34px system-ui";x.fillText("ScoreAtlas",W-60,92);x.font="600 22px system-ui";x.fillStyle="rgba(255,255,255,.8)";x.fillText("API-Football puanlarına göre",W-60,128);
+const rows=[["F",380,[250,540,830]],["M",630,[250,540,830]],["D",880,[160,410,670,920]],["G",1095,[540]]];
+for(const [k,y,xs] of rows){const Lp=d.XI[k]||[];for(let i=0;i<Lp.length;i++){const p=Lp[i],cx=xs[i],[ph,tl]=await Promise.all([img(p.ph),img(p.tl)]);
+x.save();x.beginPath();x.arc(cx,y,72,0,7);x.fillStyle="#fff";x.fill();x.lineWidth=p.id==d.best?8:5;x.strokeStyle=p.id==d.best?"#facc15":"#fff";x.stroke();x.clip();if(ph)x.drawImage(ph,cx-72,y-72,144,144);x.restore();
+if(tl){x.fillStyle="#fff";x.beginPath();x.arc(cx-62,y+52,24,0,7);x.fill();x.drawImage(tl,cx-80,y+34,36,36)}
+const nm=p.n.length>16?p.n.slice(0,15)+"…":p.n;x.textAlign="center";x.font="800 27px system-ui";x.fillStyle="#fff";x.shadowColor="rgba(0,0,0,.5)";x.shadowBlur=8;x.fillText(nm,cx,y+108);x.shadowBlur=0;
+const r=p.rt.toFixed(1);x.fillStyle=p.id==d.best?"#facc15":"#fff";x.beginPath();x.roundRect(cx-44,y+120,88,42,10);x.fill();x.fillStyle="#0b4d26";x.font="900 29px system-ui";x.fillText((p.id==d.best?"★ ":"")+r,cx,y+151);
+const ex=(p.gl?"⚽".repeat(Math.min(p.gl,3)):"")+(p.as?" 🅰️".repeat(Math.min(p.as,2)):"");if(ex){x.font="24px system-ui";x.fillText(ex,cx,y-84)}}}
+x.fillStyle="#fff";x.beginPath();x.roundRect(W/2-150,H-62,300,48,24);x.fill();x.fillStyle="#0b4d26";x.font="900 27px system-ui";x.fillText("scoreatlas.org",W/2,H-28);
+document.getElementById("m").textContent=d.n+" maç · Puanlar API-Football maç puanlarıdır.";
+const blob=()=>new Promise(r=>c.toBlob(r,"image/png"));const fn="scoreatlas-haftanin-11i-"+d.round+".png";
+document.getElementById("dl").onclick=async()=>{const b=await blob(),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=fn;a.click()};
+document.getElementById("sh").onclick=async()=>{const b=await blob();const f=new File([b],fn,{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]});else document.getElementById("dl").click()};})();
+</script></body></html>`;
+
 // ---- Vooraf ophalen (cron): populaire competities en clubs staan klaar in de cache ----
 const WL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103,119,253,307,262];
 const WT = [645,611,549,998,40,50,33,42,49,47,541,529,530,157,165,85,496,505,489,194,197,209,211,212];
@@ -292,6 +354,19 @@ export default {
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
       }
       return new Response("Method", { status: 405, headers: cors });
+    }
+    if (u.pathname === "/totw-img") {
+      const src = u.searchParams.get("u") || "";
+      if (!/^https:\/\/media\.api-sports\.io\//.test(src)) return new Response("", { status: 400 });
+      const r = await fetch(src, { cf: { cacheTtl: 604800, cacheEverything: true } });
+      return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") || "image/png", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=604800" } });
+    }
+    if (u.pathname === "/totw") {
+      // Haftanın 11'i: /totw?league=203&round=13 (zonder round = laatste gespeelde ronde); &json=1 geeft de gegevens
+      const lg = +u.searchParams.get("league") || 203, now = new Date(), season = +u.searchParams.get("season") || (now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1), rnd = +u.searchParams.get("round") || 0;
+      if (!u.searchParams.get("json")) return new Response(TOTW_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
+      let d; try { d = await totwData(env, lg, season, rnd); } catch (e) { d = { err: String(e && e.message || e) }; }
+      return new Response(JSON.stringify(d), { headers: { ...cors, "content-type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
     }
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
