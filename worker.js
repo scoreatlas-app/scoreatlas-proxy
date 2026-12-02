@@ -30,7 +30,7 @@ const ttl = p => {
 const BTR = "UCPe9vNjHF1kEExT5kHwc7aw", ESPNNL = "UCXnPiEv1DoUCDAqDUXT9shQ", GOLAZO = ["UCET00YnetHT7tOpu12v8jxg", "UCf8YPuOWXlpTS7RibaJlP4g", "UC4i_9WvfPRTuRWEaWyfKuFw"];
 const HLC = { 203: [BTR, "UC0YatYmg5JRYzXJPxIdRd8g"], 204: [BTR], 205: ["UCzzylIZKbeIDhohxAaQFy1Q"], 206: ["UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"], 39: [BTR, "UC_VsQmcsFWUhGn3DTwiO8bg", "UCNAf1k0yIjyGu3k9BwAg3lg", "UCqZQlzSHbVJrwrn5XvzrzcA", "@premierleague"], 140: ["UCTv-XvfzLX3i4IGWAm4sbmA"], 78: ["UC6UL29enLNe4mqwTfAyeNuw"], 135: ["UCBJeMCIeLQos7wacox4hmLQ"], 61: ["UCQsH5XtIc9hONE1BQjucM0g"], 88: [ESPNNL], 89: [ESPNNL], 90: [ESPNNL], 2: GOLAZO, 3: GOLAZO, 848: GOLAZO };
 const HLT = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
-const HLW = /\b(ozet|ozeti|highlights?|resumen|zusammenfassung|samenvatting|sintesi|resume|goller|all goals|extended)\b/;
+const HLW = /\b(ozet|ozeti|highlights?|resumen|zusammenfassung|samenvatting|sintesi|resume|resumo|goller|all goals|extended)\b/;
 const HLG = new Set("fc cf sk fk as ac sc afc cd ud rc sv vfb vfl tsg fsv club de city united real sporting spor calcio town athletic".split(" "));
 const HLA = { "manchester united": ["man utd", "man united"], "manchester city": ["man city"], "wolverhampton wanderers": ["wolves"], "wolves": ["wolves"], "nottingham forest": ["forest"], "nott m forest": ["forest"], "tottenham": ["spurs"], "paris saint germain": ["psg"], "bayern munchen": ["bayern"], "bayern munich": ["bayern"], "borussia monchengladbach": ["gladbach"], "borussia dortmund": ["dortmund", "bvb"], "inter": ["inter"], "ac milan": ["milan"], "as roma": ["roma"], "real madrid": ["real madrid"], "real sociedad": ["real sociedad"], "real betis": ["betis"] };
 const hlN = s => String(s || "").toLowerCase().replace(/ı/g, "i").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -70,7 +70,8 @@ async function hlFind2(q) {
   const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean), ok = new Map();
   for (const h of hs) { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} }
   const out = [], tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
-  const qs = [q.h + " " + q.a + (tr ? " özet" : " highlights")]; if (tr) qs.push(q.h + " " + q.a + " highlights");
+  const LW = { NL: "samenvatting", BE: "samenvatting", DE: "zusammenfassung", AT: "zusammenfassung", CH: "zusammenfassung", ES: "resumen", IT: "sintesi", FR: "résumé", PT: "resumo", TR: "özet" }[q.cc || ""];
+  const qs = [q.h + " " + q.a + (tr ? " özet" : " highlights")]; if (tr) qs.push(q.h + " " + q.a + " highlights"); else if (LW && LW !== "özet") qs.push(q.h + " " + q.a + " " + LW);
   for (const s0 of qs) {
     let L = []; try { L = await hlSearch(s0); } catch (e) {}
     for (const e of L) {
@@ -102,12 +103,14 @@ async function hlFind(q) {
 async function hlAvail(v, cc) {
   let x = ""; try { x = await hlGet("https://www.youtube.com/watch?v=" + v + "&hl=en&_r=" + (cc || "x"), 21600); } catch (e) { return { ok: true, emb: true, d: 0 }; }
   if (!x) return { ok: true, emb: true, d: 0 };
-  const st = (x.match(/"playabilityStatus":\{"status":"([A-Z_]+)"/) || [])[1] || "", m = x.match(/"availableCountries":\[([^\]]*)\]/);
-  const list = m ? (m[1].match(/[A-Z]{2}/g) || []) : null, emb = !/"playableInEmbed":false/.test(x);
+  const st = (x.match(/"playabilityStatus":\{"status":"([A-Z_]+)"/) || [])[1] || "", rs = (x.match(/"playabilityStatus":\{[^{}]{0,300}?"reason":"([^"]{0,200})"/) || [])[1] || "";
+  const m = x.match(/"availableCountries":\[([^\]]*)\]/), list = m ? (m[1].match(/[A-Z]{2}/g) || []) : null, emb = !/"playableInEmbed":false/.test(x);
   const d = Date.parse((x.match(/"(?:publishDate|uploadDate)":"([^"]+)"/) || [])[1] || "") || 0;
-  const ok = (!st || st === "OK") && (!list || !cc || list.includes(cc));
-  return { ok, emb, d, st };
+  // Alleen afwijzen als YouTube echt zegt "niet in jouw land" (een robotcontrole of inlogpagina is géén blokkade)
+  const geo = /country|countries|region|land\b/i.test(rs) || (list && cc && !list.includes(cc));
+  return { ok: !geo, emb, d, st, rs: rs.slice(0, 80) };
 }
+
 
 
 // ---- Vooraf ophalen (cron): populaire competities en clubs staan klaar in de cache ----
@@ -185,7 +188,9 @@ export default {
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const u = new URL(req.url);
-    const path = u.pathname + u.search;
+    // _f=1: de site meldt dat de wedstrijd afgelopen is → antwoord 6 uur bewaren (verandert niet meer). Wordt niet naar API-Football gestuurd.
+    const FIN = /[?&]_f=1(&|$)/.test(u.search);
+    const path = FIN ? (u.pathname + u.search.replace(/([?&])_f=1(&|$)/, (m, a, b) => b ? a : "").replace(/[?&]$/, "")) : u.pathname + u.search;
     if (u.pathname === "/") return new Response("ScoreAtlas proxy OK", { headers: cors });
     if (u.pathname === "/usage") {
       // Toont hoeveel API-aanvragen vandaag gebruikt zijn. /status van API-Football telt zelf niet mee. 60 s in geheugen.
@@ -294,8 +299,8 @@ export default {
       const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("v:")) { const a = await hlAvail(dgv.slice(2), String((req.cf && req.cf.country) || "")); return new Response(JSON.stringify({ ...a, cc: req.cf && req.cf.country, colo: req.cf && req.cf.colo }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
-      const ck = new Request("https://hlcache.scoreatlas/fx3/" + q.id), c = caches.default, hit = await c.match(ck);
-      const cc = String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase();
+      const ck = new Request("https://hlcache.scoreatlas/fx4/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase()), c = caches.default, hit = await c.match(ck);
+      const cc = String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase(); q.cc = cc;
       let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
       if (!Array.isArray(L)) {
         let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {}
@@ -304,17 +309,23 @@ export default {
       }
       // Voorkeur: Turkije → Turkse zender eerst; elders → officiële clubkanalen eerst (die zijn meestal wereldwijd te zien)
       const BTRs = new Set(["UCPe9vNjHF1kEExT5kHwc7aw", "UCzzylIZKbeIDhohxAaQFy1Q", "UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"]);
-      const rank = x => cc === "TR" ? (BTRs.has(x.cid) ? 0 : x.club ? 1 : 2) : (x.club ? 0 : BTRs.has(x.cid) ? 2 : 1);
+      // Zenders met rechten in één land/regio: alleen daar tonen
+      const HOME = { "UCPe9vNjHF1kEExT5kHwc7aw": "TR CY", "UCzzylIZKbeIDhohxAaQFy1Q": "TR CY", "UCRiplhSB19YwGQ2unSHQJig": "TR CY", "UCJElRTCNEmLemgirqvsW63Q": "TR CY", "UCqZQlzSHbVJrwrn5XvzrzcA": "US", "UC0YatYmg5JRYzXJPxIdRd8g": "US CA", "UCET00YnetHT7tOpu12v8jxg": "US", "UC6c1z7bA__85CIWZ_jpCK-Q": "US", "UC4i_9WvfPRTuRWEaWyfKuFw": "GB IE", "UCNAf1k0yIjyGu3k9BwAg3lg": "GB IE", "UC_VsQmcsFWUhGn3DTwiO8bg": "DE AT CH", "UCXnPiEv1DoUCDAqDUXT9shQ": "NL BE" };
+      const homeOk = x => !HOME[x.cid] || !cc || HOME[x.cid].split(" ").includes(cc);
+      const rank = x => (HOME[x.cid] && cc && HOME[x.cid].split(" ").includes(cc)) ? 0 : x.club ? 1 : HOME[x.cid] ? 3 : 2;
       const C = L.slice().sort((a, b) => rank(a) - rank(b));
       let pick = null, alt = null;
+      let tries = 0; const LOG = [];
       for (const x of C) {
-        let a; try { a = await hlAvail(x.v, cc); } catch (e) { continue; }
+        if (!homeOk(x)) { LOG.push([x.c, "home"]); continue; } if (++tries > 4) break;
+        let a; try { a = await hlAvail(x.v, cc); } catch (e) { continue; } LOG.push([x.c, x.t.slice(0, 40), a.st, a.rs, a.ok, a.d ? new Date(a.d).toISOString().slice(0, 10) : ""]);
         if (!a.ok) continue;
         if (q.ts && a.d && (a.d < q.ts - 2 * 3600e3 || a.d > q.ts + 5 * 86400e3)) continue;
         if (a.emb) { pick = x; break; } if (!alt) alt = { ...x, ne: 1 };
       }
       pick = pick || alt;
       const r = pick ? { v: pick.v, t: pick.t, c: pick.c, ...(pick.ne ? { ne: 1 } : {}) } : null;
+      if (u.searchParams.get("dbg")) return new Response(JSON.stringify({ cc, colo: req.cf && req.cf.colo, n: L.length, cand: L.map(x => [x.c, x.t.slice(0, 50), x.club ? "club" : ""]), log: LOG, r }, null, 1), { headers: H });
       return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 60) } });
     }
     if (u.pathname === "/src") {
@@ -401,7 +412,7 @@ export default {
     }
     const cache = caches.default;
     const key = new Request(UP + path);
-    const T = ttl(path) * 1000;
+    const T = (FIN && !/live=/.test(path) ? 21600 : ttl(path)) * 1000;
     // Haalt vers antwoord op bij API-Football; bewaart het 6 uur (als "oud" antwoord blijft het bruikbaar)
     const fetchOnce = async (tries) => {
       let up, txt;
