@@ -817,9 +817,12 @@ async function pushJob(env) {
     const [ph, pa] = p.split("-").map(Number);
     if (h + a <= ph + pa) continue;
     const gl = (f.events || []).filter((e) => e.type === "Goal" && !/missed|cancel/i.test(e.detail || ""));
-    const e = gl[gl.length - 1];
+    // Scorend team volgt uit de scorewijziging; de gebeurtenissenlijst loopt soms achter (dan is het "laatste doelpunt" nog een oud doelpunt)
+    const side = h > ph && a <= pa ? 0 : a > pa && h <= ph ? 1 : -1;
+    let e = gl.length >= h + a ? gl[gl.length - 1] : null;
+    if (e && side >= 0 && !/own/i.test(e.detail || "") && e.team && (e.team.id === f.teams.home.id ? 0 : 1) !== side) e = null;
     const hn = f.teams.home.name, an = f.teams.away.name;
-    const gt = e && e.team ? (e.team.id === f.teams.home.id ? f.teams.home : f.teams.away) : null;
+    const gt = side === 0 ? f.teams.home : side === 1 ? f.teams.away : e && e.team ? (e.team.id === f.teams.home.id ? f.teams.home : f.teams.away) : null;
     const mk = s => { const T = ptx2(s.l); const who = e ? ((e.player && e.player.name) || "") + " " + pmin(e) + (/own/i.test(e.detail || "") ? " (" + T.og + ")" : /penalty/i.test(e.detail || "") ? " (" + T.pen + ")" : "") + (e.assist && e.assist.name ? "  ·  🅰️ " + e.assist.name : "") : (f.fixture.status.elapsed || "") + "'";
       return { title: "⚽ " + T.goal + "! " + (gt ? gt.name : ""), body: pscore(f) + "\n👟 " + who + "\n🏆 " + f.league.name, icon: (gt && gt.logo) || "", tag: "g" + id + "-" + (h + a), url: "/?m=" + id }; };
     for (const s of act) if (((s.f || []).includes(id) && pmask(s, id, 8)) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, mk(s)]);
