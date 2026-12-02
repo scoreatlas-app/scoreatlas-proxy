@@ -300,7 +300,7 @@ export default {
       if (!Array.isArray(L)) {
         let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {}
         const seen = new Set(); L = [...A, ...B].filter(x => x && x.v && !seen.has(x.v) && seen.add(x.v)).slice(0, 8);
-        ctx.waitUntil(c.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 10800 : 1200) } })));
+        ctx.waitUntil(c.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 10800 : 180) } })));
       }
       // Voorkeur: Turkije → Turkse zender eerst; elders → officiële clubkanalen eerst (die zijn meestal wereldwijd te zien)
       const BTRs = new Set(["UCPe9vNjHF1kEExT5kHwc7aw", "UCzzylIZKbeIDhohxAaQFy1Q", "UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"]);
@@ -315,7 +315,7 @@ export default {
       }
       pick = pick || alt;
       const r = pick ? { v: pick.v, t: pick.t, c: pick.c, ...(pick.ne ? { ne: 1 } : {}) } : null;
-      return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 600) } });
+      return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 60) } });
     }
     if (u.pathname === "/src") {
       // Ziyaretçi kaynağı: elk apparaat telt 1x per dag (de site stuurt alleen een korte code, geen persoonsgegevens)
