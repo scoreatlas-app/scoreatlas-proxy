@@ -28,7 +28,7 @@ const ttl = p => {
 
 // ---- Maç özetleri: resmi YouTube-kanalen (alleen insluiten via YouTube-speler, niets kopiëren) ----
 const BTR = "UCPe9vNjHF1kEExT5kHwc7aw", ESPNNL = "UCXnPiEv1DoUCDAqDUXT9shQ", GOLAZO = ["UCET00YnetHT7tOpu12v8jxg", "UCf8YPuOWXlpTS7RibaJlP4g", "UC4i_9WvfPRTuRWEaWyfKuFw"];
-const HLC = { 203: [BTR, "UC0YatYmg5JRYzXJPxIdRd8g"], 204: [BTR], 205: ["UCzzylIZKbeIDhohxAaQFy1Q"], 206: ["UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"], 39: [BTR, "UC_VsQmcsFWUhGn3DTwiO8bg", "UCNAf1k0yIjyGu3k9BwAg3lg", "UCqZQlzSHbVJrwrn5XvzrzcA", "@premierleague"], 140: ["UCTv-XvfzLX3i4IGWAm4sbmA"], 78: ["UC6UL29enLNe4mqwTfAyeNuw"], 135: ["UCBJeMCIeLQos7wacox4hmLQ"], 61: ["UCQsH5XtIc9hONE1BQjucM0g"], 88: [ESPNNL], 89: [ESPNNL], 90: [ESPNNL], 2: GOLAZO, 3: GOLAZO, 848: GOLAZO };
+const HLC = { 203: [BTR, "UC0YatYmg5JRYzXJPxIdRd8g"], 204: [BTR], 205: ["UCzzylIZKbeIDhohxAaQFy1Q"], 206: ["UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"], 39: [BTR, "UC_VsQmcsFWUhGn3DTwiO8bg", "UCNAf1k0yIjyGu3k9BwAg3lg", "UCqZQlzSHbVJrwrn5XvzrzcA", "@premierleague"], 140: ["UCTv-XvfzLX3i4IGWAm4sbmA"], 143: ["UCQBxzdEPXjy05MtpfbdtMxQ"], 78: ["UC6UL29enLNe4mqwTfAyeNuw"], 81: ["UC7am34-1rGU_ky1vWYnoOJQ"], 135: ["UCBJeMCIeLQos7wacox4hmLQ"], 61: ["UCQsH5XtIc9hONE1BQjucM0g"], 88: [ESPNNL], 89: [ESPNNL], 90: [ESPNNL], 2: GOLAZO, 3: GOLAZO, 848: GOLAZO };
 const HLT = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
 const HLW = /\b(ozet|ozeti|highlights?|resumen|zusammenfassung|samenvatting|sintesi|resume|resumo|goller|all goals|extended)\b/;
 const HLG = new Set("fc cf sk fk as ac sc afc cd ud rc sv vfb vfl tsg fsv club de city united real sporting spor calcio town athletic".split(" "));
