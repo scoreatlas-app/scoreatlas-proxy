@@ -444,6 +444,16 @@ export default {
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-add?s=" + k));
       return new Response('{"ok":1}', { headers: H });
     }
+    if (u.pathname === "/nws") {
+      // Haber okuma: alleen aantallen per dag (de site stuurt korte codes, geen persoonsgegevens)
+      const H = { ...cors, "content-type": "application/json" };
+      if (req.method !== "POST" || !env.CHAT) return new Response("{}", { headers: H });
+      let b = {}; try { b = JSON.parse((await req.text()).slice(0, 400)); } catch (e) {}
+      const L = (Array.isArray(b.k) ? b.k : [b.k]).slice(0, 12).map(String).filter(k => /^(pg|mo|dq|dm|dl|[vr]:[0-9a-f-]{8})$/.test(k));
+      if (!L.length) return new Response("{}", { headers: H });
+      ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/nws-add?k=" + encodeURIComponent(L.join(","))));
+      return new Response('{"ok":1}', { headers: H });
+    }
     if (u.pathname === "/scout") {
       // Scout: jonge talenten (max. 21 jaar) uit topcompetities, berekend uit seizoensstatistieken
       if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
@@ -485,6 +495,7 @@ export default {
       if (b.a !== "img" && t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
       if (b.a === "login") return new Response('{"ok":1}', { headers: JH });
       if (b.a === "src") { const r = await env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-get?d=" + (+b.d || 1)); return new Response(r.body, { headers: JH }); }
+      if (b.a === "nws") { const r = await env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/nws-get?d=" + (+b.d || 1)); return new Response(r.body, { headers: JH }); }
       if (b.a === "fb") { const r = await env.CHAT.get(env.CHAT.idFromName("__fb")).fetch("https://chat/fb-list"); return new Response(r.body, { headers: JH }); }
       const r = await ns.fetch("https://chat/nw-op", { method: "POST", body: t });
       return new Response(r.body, { status: r.status, headers: JH });
@@ -564,6 +575,8 @@ export class Chat {
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
     if (u.pathname === "/src-add") { const k = u.searchParams.get("s") || "", d = new Date().toISOString().slice(0, 10); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = (o[k] || 0) + 1; await this.s.storage.put("d:" + d, o); return J({ ok: 1 }); }
+    if (u.pathname === "/nws-add") { const d = new Date().toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k of (u.searchParams.get("k") || "").split(",")) { if (!/^(pg|mo|dq|dm|dl|[vr]:[0-9a-f-]{8})$/.test(k) || (!(k in o) && Object.keys(o).length >= 500)) continue; o[k] = (o[k] || 0) + 1; } await this.s.storage.put("n:" + d, o); return J({ ok: 1 }); }
+    if (u.pathname === "/nws-get") { const n = Math.min(90, Math.max(1, +u.searchParams.get("d") || 1)), out = {}; for (let i = 0; i < n; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k in o) out[k] = (out[k] || 0) + o[k]; } return J({ n, s: out }); }
     if (u.pathname === "/src-get") { const n = Math.min(90, Math.max(1, +u.searchParams.get("d") || 1)), out = {}, days = []; for (let i = 0; i < n; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10); days.push(d); const o = (await this.s.storage.get("d:" + d)) || {}; for (const k in o) out[k] = (out[k] || 0) + o[k]; } return J({ n, from: days[days.length - 1], to: days[0], s: out }); }
     if (u.pathname.startsWith("/nw-")) return this.nw(u.pathname, req, J);
     if (u.pathname === "/sc-put") { const b = JSON.parse(await req.text()); if (b.keep) { const o = (await this.s.storage.get("s:" + b.id)) || { id: b.id, rows: [] }; o.t = b.t; o.err = b.err || ""; await this.s.storage.put("s:" + b.id, o); } else await this.s.storage.put("s:" + b.id, b); return J({ ok: 1 }); }
@@ -975,7 +988,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <div id="login" style="display:none"><div class="lg c"><div style="font-size:44px">🔒</div><h1>ScoreAtlas paneli</h1><p class="n">Devam etmek için şifreni gir.</p>
 <input id="pw" type="password" autocomplete="current-password" placeholder="Şifre"><label class="ck"><input type="checkbox" id="rm" checked> Bu cihazda beni hatırla</label><button class="p" id="lgb">Giriş yap</button></div></div>
 <div id="app" style="display:none"><header><b>✍️ ScoreAtlas paneli</b><button id="out">Çıkış</button></header><main>
-<div class="tabs"><button class="on" data-tab="nw">📰 Haberler</button><button data-tab="fb">⭐ Yorumlar</button><button data-tab="src">📊 Kaynaklar</button></div>
+<div class="tabs"><button class="on" data-tab="nw">📰 Haberler</button><button data-tab="fb">⭐ Yorumlar</button><button data-tab="src">📊 Kaynaklar</button><button data-tab="nws">📰 Okunma</button></div>
 <div id="tnw"><div class="c"><b id="fh" style="font-size:18px">Yeni haber</b>
 <label>Başlık</label><input id="t" maxlength="160" placeholder="Örn: Fenerbahçe'de transfer hareketliliği">
 <label>Metin</label><textarea id="b" maxlength="6000" placeholder="Haberi buraya yaz. Paragraflar arasında boş satır bırak."></textarea><div class="n"><span id="cnt">0</span> / 6000</div>
@@ -985,6 +998,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <button class="p" id="pub">🚀 Yayınla</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Vazgeç</button></div>
 <div class="c"><b style="font-size:18px">Yayınlanan haberler</b><div id="list"><p class="n">Yükleniyor…</p></div></div></div>
 <div id="tsrc" style="display:none"><div class="c"><b style="font-size:18px">Ziyaretçiler nereden geliyor?</b><p class="n">Siteye ilk girişte sayılır (aynı kişi aynı gün 1 kez). Linklerde ?k=x / ?k=ig / ?k=fb kullanırsan uygulamalardan gelenler de doğru sayılır.</p><div class="sd"><button class="on" data-sd="1">Bugün</button><button data-sd="7">7 gün</button><button data-sd="30">30 gün</button></div><p class="n" id="srt"></p><div id="srl"><p class="n">Yükleniyor…</p></div></div></div>
+<div id="tnws" style="display:none"><div class="c"><b style="font-size:18px">Haberleri kim okuyor?</b><p class="n">Sadece sayılar tutulur (isim, IP veya kişisel bilgi yok). Aynı kişi aynı gün 1 kez sayılır. <b>Gördü</b> = haber en az 2 sn ekranda. <b>Okudu</b> = "devamını oku"ya bastı veya haber en az 10 sn ekranda kaldı.</p><div class="sd" id="nwsd"><button class="on" data-nd="1">Bugün</button><button data-nd="7">7 gün</button><button data-nd="30">30 gün</button></div><div id="nwsl"><p class="n">Yükleniyor…</p></div></div></div>
 <div id="tfb" style="display:none"><div class="c"><b style="font-size:18px">Ziyaretçi yorumları</b><p class="n" id="fbs"></p><div id="fbl"><p class="n">Yükleniyor…</p></div></div></div>
 </main></div><div id="msg"></div>
 <script>
@@ -1003,10 +1017,19 @@ const dt=t=>new Date(t).toLocaleString("tr-TR",{timeZone:"Europe/Amsterdam"});
 async function load(){try{ALL=await op({a:"all"});$("list").innerHTML=ALL.length?ALL.map(x=>'<div class="it"><b>'+esc(x.t)+'</b><small>'+(x.img?'🖼️ ':'')+dt(x.ts)+' · '+(LG[x.lg]||x.lg)+' · '+x.l+'</small><div class="r"><button class="g" data-e="'+x.id+'">✏️ Düzenle</button><button class="d" data-d="'+x.id+'">🗑️ Sil</button></div></div>').join(""):'<p class="n">Henüz haber yok. İlk haberini yukarıdan yaz!</p>'}catch(e){$("list").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 async function loadFb(){try{const L=await op({a:"fb"});const avg=L.length?(L.reduce((a,x)=>a+x.r,0)/L.length).toFixed(1):"–";$("fbs").textContent=L.length+" yorum · ortalama "+avg+"★";
 $("fbl").innerHTML=L.length?L.slice().reverse().map(x=>'<div class="it"><div class="st">'+"★".repeat(x.r)+'<span>'+"★".repeat(5-x.r)+'</span></div><div style="margin:4px 0;white-space:pre-wrap">'+(esc(x.txt)||'<i class="n">(yazı yok)</i>')+'</div><small>'+dt(x.t)+' · '+esc(x.l)+' · '+esc(x.c)+'</small></div>').join(""):'<p class="n">Henüz yorum yok.</p>'}catch(e){$("fbl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
-document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;document.querySelectorAll("[data-tab]").forEach(z=>z.classList.toggle("on",z==b));$("tnw").style.display=b.dataset.tab=="nw"?"block":"none";$("tfb").style.display=b.dataset.tab=="fb"?"block":"none";$("tsrc").style.display=b.dataset.tab=="src"?"block":"none";if(b.dataset.tab=="fb")loadFb();if(b.dataset.tab=="src")loadSrc()};
+document.querySelector(".tabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;document.querySelectorAll("[data-tab]").forEach(z=>z.classList.toggle("on",z==b));$("tnw").style.display=b.dataset.tab=="nw"?"block":"none";$("tfb").style.display=b.dataset.tab=="fb"?"block":"none";$("tsrc").style.display=b.dataset.tab=="src"?"block":"none";$("tnws").style.display=b.dataset.tab=="nws"?"block":"none";if(b.dataset.tab=="nws")loadNws();if(b.dataset.tab=="fb")loadFb();if(b.dataset.tab=="src")loadSrc()};
 const SRN={x:"𝕏 X (Twitter)",ig:"📸 Instagram",fb:"📘 Facebook",tt:"🎵 TikTok",yt:"▶️ YouTube",wa:"💬 WhatsApp",tg:"✈️ Telegram",rd:"👽 Reddit",li:"💼 LinkedIn",google:"🔎 Google",search:"🔍 Diğer arama motorları",push:"🔔 Bildirimden",app:"📱 Ana ekrandaki uygulama",direct:"🔗 Doğrudan",other:"🌐 Diğer siteler"};let SRD=1;
 async function loadSrc(){$("srl").innerHTML='<p class="n">Yükleniyor…</p>';try{const j=await op({a:"src",d:SRD});const E=Object.entries(j.s||{}).sort((a,b)=>b[1]-a[1]),T=E.reduce((a,x)=>a+x[1],0);$("srt").textContent="Toplam "+T+" ziyaretçi";$("srl").innerHTML=T?E.map(([k,v])=>{const p=Math.round(v/T*100);return'<div class="sr"><div class="srh"><b>'+(SRN[k]||esc(k))+'</b><span>'+v+' · %'+p+'</span></div><div class="srb"><i style="width:'+Math.max(2,p)+'%"></i></div></div>'}).join(""):'<p class="n">Henüz veri yok. Ziyaretçiler geldikçe burada görünecek.</p>'}catch(e){$("srl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 document.querySelector(".sd").onclick=e=>{const b=e.target.closest("[data-sd]");if(!b)return;document.querySelectorAll("[data-sd]").forEach(z=>z.classList.toggle("on",z==b));SRD=+b.dataset.sd;loadSrc()};
+let NWD=1;
+async function loadNws(){$("nwsl").innerHTML='<p class="n">Yükleniyor…</p>';try{const j=await op({a:"nws",d:NWD}),S=j.s||{},g=k=>S[k]||0,pg=g("pg"),dT=g("dq")+g("dm")+g("dl");
+const bar=(l,v,T)=>{const p=T?Math.round(v/T*100):0;return'<div class="sr"><div class="srh"><b>'+l+'</b><span>'+v+(T?' · %'+p:'')+'</span></div><div class="srb"><i style="width:'+Math.max(2,p)+'%"></i></div></div>'};
+let h='<div class="sr"><div class="srh"><b>👥 Haber sayfasına giren</b><span>'+pg+' kişi</span></div></div><div class="sr"><div class="srh"><b>⚽ Maç haberine tıklama</b><span>'+g("mo")+'</span></div></div><p class="n" style="margin-top:14px"><b>Sayfada ne kadar kaldılar?</b> ('+dT+' ziyaret)</p>'+bar("⚡ 10 sn'den az (hemen çıktı)",g("dq"),dT)+bar("⏱️ 10–60 sn",g("dm"),dT)+bar("📖 1 dakikadan fazla",g("dl"),dT);
+const ids=[...new Set(Object.keys(S).filter(k=>/^[vr]:/.test(k)).map(k=>k.slice(2)))],T=id=>{const x=(Array.isArray(ALL)?ALL:[]).find(z=>z.id==id);return x?esc(x.t):"(silinmiş haber "+esc(id)+")"};
+ids.sort((a,b)=>(g("v:"+b)+g("r:"+b))-(g("v:"+a)+g("r:"+a)));
+h+='<p class="n" style="margin-top:14px"><b>Senin haberlerin</b></p>'+(ids.length?ids.map(id=>{const v=Math.max(g("v:"+id),g("r:"+id)),r=g("r:"+id);return'<div class="sr"><div class="srh"><b>'+T(id)+'</b><span>👀 '+v+' · 📖 '+r+'</span></div><div class="srb"><i style="width:'+Math.max(2,v?Math.round(r/v*100):0)+'%"></i></div></div>'}).join(""):'<p class="n">Henüz veri yok.</p>');
+$("nwsl").innerHTML=h}catch(e){$("nwsl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
+$("nwsd").onclick=e=>{const b=e.target.closest("[data-nd]");if(!b)return;document.querySelectorAll("[data-nd]").forEach(z=>z.classList.toggle("on",z==b));NWD=+b.dataset.nd;loadNws()};
 function setImg(id,src){IMG=id||"";$("imp").style.display=src?"block":"none";$("imv").src=src||"";if(!src)$("imf").value=""}
 $("imf").onchange=async()=>{const f=$("imf").files[0];if(!f)return;try{const bm=await createImageBitmap(f),w=Math.min(1080,bm.width),h=Math.round(bm.height*w/bm.width),c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(bm,0,0,w,h);let q=.85,d=c.toDataURL("image/jpeg",q);while(d.length>1500000&&q>.4){q-=.1;d=c.toDataURL("image/jpeg",q)}IMD=d;setImg("",d);IMG="new"}catch(e){msg("Görsel okunamadı")}};
 $("imx").onclick=()=>{IMD="";setImg("","")};
