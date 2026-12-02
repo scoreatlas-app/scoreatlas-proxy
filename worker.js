@@ -69,28 +69,34 @@ async function hlSearch(qs) {
 async function hlFind2(q) {
   const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean), ok = new Map();
   for (const h of hs) { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} }
-  if (!ok.size) return null;
+  const out = []; if (!ok.size) return out;
   const tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
   let L = []; try { L = await hlSearch(q.h + " " + q.a + (tr ? " özet" : " highlights")); } catch (e) {}
   for (const e of L) {
     if (!ok.has(e.cid)) continue;
     const t = hlN(e.t); if (!HLW.test(t) || !hlTeam(q.h, t) || !hlTeam(q.a, t) || !hlYr(e.t, q.ts)) continue;
     if (mAge && e.age >= 0 && (e.age > mAge + 86400e3 || e.age < mAge - 5 * 86400e3)) continue;
-    return { v: e.v, t: e.t, c: e.c };
+    out.push({ v: e.v, t: e.t, c: e.c });
   }
-  return null;
+  return out;
 }
 async function hlFind(q) {
-  const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean);
+  const out = [], hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean);
   for (const h of hs) {
     let f; try { f = await hlFeed(h); } catch (e) { continue; }
     for (const e of f.v) {
       if (q.ts && (e.p < q.ts - 3600e3 || e.p > q.ts + 4 * 86400e3)) continue;
       const t = hlN(e.t); if (!HLW.test(t)) continue;
-      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) return { v: e.v, t: e.t, c: f.c };
+      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) out.push({ v: e.v, t: e.t, c: f.c });
     }
   }
-  return null;
+  return out;
+}
+// In welke landen mag een video spelen? (YouTube zet dit in de videopagina; zonder lijst = overal)
+async function hlAvail(v) {
+  let x = ""; try { x = await hlGet("https://www.youtube.com/watch?v=" + v + "&hl=en&gl=US", 43200); } catch (e) { return { cc: null, emb: true }; }
+  const m = x.match(/"availableCountries":\[([^\]]*)\]/), emb = !/"playableInEmbed":false/.test(x);
+  return { cc: m ? (m[1].match(/[A-Z]{2}/g) || []) : null, emb };
 }
 
 // ---- Vooraf ophalen (cron): populaire competities en clubs staan klaar in de cache ----
@@ -277,12 +283,20 @@ export default {
       const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
-      const ck = new Request("https://hlcache.scoreatlas/fx/" + q.id), c = caches.default, hit = await c.match(ck);
-      if (hit) return new Response(hit.body, { headers: { ...H, "Cache-Control": "public, max-age=600" } });
-      let r = null; try { r = await hlFind(q); } catch (e) {} if (!r) { try { r = await hlFind2(q); } catch (e) {} }
-      const body = JSON.stringify(r || {});
-      ctx.waitUntil(c.put(ck, new Response(body, { headers: { "Cache-Control": "public, max-age=" + (r ? 604800 : 1200) } })));
-      return new Response(body, { headers: { ...H, "Cache-Control": "public, max-age=" + (r ? 3600 : 600) } });
+      const ck = new Request("https://hlcache.scoreatlas/fx2/" + q.id), c = caches.default, hit = await c.match(ck);
+      const cc = String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase();
+      let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
+      if (!Array.isArray(L)) {
+        let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {}
+        const seen = new Set(); L = [...A, ...B].filter(x => x && x.v && !seen.has(x.v) && seen.add(x.v)).slice(0, 6);
+        for (const x of L) { try { const a = await hlAvail(x.v); x.cc = a.cc; x.emb = a.emb; } catch (e) {} }
+        ctx.waitUntil(c.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 21600 : 1200) } })));
+      }
+      // Kies de video die in het land van de bezoeker mag spelen (Turkije → Turkse kanalen, Europa → wat daar open is)
+      const ok = x => !cc || !x.cc || x.cc.includes(cc);
+      const pick = L.find(x => ok(x) && x.emb !== false) || L.find(x => ok(x));
+      const r = pick ? { v: pick.v, t: pick.t, c: pick.c, ...(pick.emb === false ? { ne: 1 } : {}) } : null;
+      return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 600) } });
     }
     if (u.pathname === "/src") {
       // Ziyaretçi kaynağı: elk apparaat telt 1x per dag (de site stuurt alleen een korte code, geen persoonsgegevens)
