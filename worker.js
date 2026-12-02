@@ -59,7 +59,7 @@ async function hlFeed(h) {
 }
 
 const hlAge = t => { const m = String(t || "").match(/(\d+)\s*(second|minute|hour|day|week|month|year)/); if (!m) return -1; return +m[1] * { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 }[m[2]] * 1000; };
-function hlWalk(o, out) { if (!o || typeof o !== "object") return; if (o.videoRenderer && o.videoRenderer.videoId) { const v = o.videoRenderer, ow = ((v.ownerText || v.longBylineText || {}).runs || [])[0] || {}; out.push({ v: v.videoId, t: ((v.title || {}).runs || []).map(r => r.text).join("") || (v.title || {}).simpleText || "", c: ow.text || "", cid: (((ow.navigationEndpoint || {}).browseEndpoint) || {}).browseId || "", age: hlAge((v.publishedTimeText || {}).simpleText) }); return; } for (const k in o) hlWalk(o[k], out); }
+function hlWalk(o, out) { if (!o || typeof o !== "object") return; if (o.videoRenderer && o.videoRenderer.videoId) { const v = o.videoRenderer, ow = ((v.ownerText || v.longBylineText || {}).runs || [])[0] || {}; out.push({ v: v.videoId, t: ((v.title || {}).runs || []).map(r => r.text).join("") || (v.title || {}).simpleText || "", c: ow.text || "", cid: (((ow.navigationEndpoint || {}).browseEndpoint) || {}).browseId || "", age: hlAge((v.publishedTimeText || {}).simpleText), vf: /VERIFIED/.test(JSON.stringify(v.ownerBadges || [])) }); return; } for (const k in o) hlWalk(o[k], out); }
 async function hlSearch(qs) {
   const x = await hlGet("https://www.youtube.com/results?hl=en&gl=US&search_query=" + encodeURIComponent(qs), 1800);
   const i = x.indexOf("ytInitialData = "); if (i < 0) return [];
@@ -69,14 +69,19 @@ async function hlSearch(qs) {
 async function hlFind2(q) {
   const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean), ok = new Map();
   for (const h of hs) { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} }
-  const out = []; if (!ok.size) return out;
-  const tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
-  let L = []; try { L = await hlSearch(q.h + " " + q.a + (tr ? " özet" : " highlights")); } catch (e) {}
-  for (const e of L) {
-    if (!ok.has(e.cid)) continue;
-    const t = hlN(e.t); if (!HLW.test(t) || !hlTeam(q.h, t) || !hlTeam(q.a, t) || !hlYr(e.t, q.ts)) continue;
-    if (mAge && e.age >= 0 && (e.age > mAge + 86400e3 || e.age < mAge - 5 * 86400e3)) continue;
-    out.push({ v: e.v, t: e.t, c: e.c });
+  const out = [], tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
+  const qs = [q.h + " " + q.a + (tr ? " özet" : " highlights")]; if (tr) qs.push(q.h + " " + q.a + " highlights");
+  for (const s0 of qs) {
+    let L = []; try { L = await hlSearch(s0); } catch (e) {}
+    for (const e of L) {
+      const t = hlN(e.t), cn = hlN(e.c); if (!HLW.test(t) || !hlYr(e.t, q.ts)) continue;
+      if (mAge && e.age >= 0 && (e.age > mAge + 86400e3 || e.age < mAge - 5 * 86400e3)) continue;
+      if (ok.has(e.cid)) { if (hlTeam(q.h, t) && hlTeam(q.a, t)) out.push({ v: e.v, t: e.t, c: e.c, cid: e.cid }); continue; }
+      // Officieel clubkanaal (geverifieerd ✓ en de naam hoort bij een van beide clubs): de andere club moet in de titel staan
+      if (!e.vf || /\b(fan|fans|taraftar|news|haber|tv|radio|live|canli)\b/.test(cn)) continue;
+      const hC = hlTeam(q.h, cn), aC = hlTeam(q.a, cn);
+      if ((hC && !aC && hlTeam(q.a, t)) || (aC && !hC && hlTeam(q.h, t))) out.push({ v: e.v, t: e.t, c: e.c, cid: e.cid, club: 1 });
+    }
   }
   return out;
 }
@@ -87,17 +92,23 @@ async function hlFind(q) {
     for (const e of f.v) {
       if (q.ts && (e.p < q.ts - 3600e3 || e.p > q.ts + 4 * 86400e3)) continue;
       const t = hlN(e.t); if (!HLW.test(t)) continue;
-      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) out.push({ v: e.v, t: e.t, c: f.c });
+      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) out.push({ v: e.v, t: e.t, c: f.c, cid: f.id });
     }
   }
   return out;
 }
-// In welke landen mag een video spelen? (YouTube zet dit in de videopagina; zonder lijst = overal)
-async function hlAvail(v) {
-  let x = ""; try { x = await hlGet("https://www.youtube.com/watch?v=" + v + "&hl=en&gl=US", 43200); } catch (e) { return { cc: null, emb: true }; }
-  const m = x.match(/"availableCountries":\[([^\]]*)\]/), emb = !/"playableInEmbed":false/.test(x);
-  return { cc: m ? (m[1].match(/[A-Z]{2}/g) || []) : null, emb };
+// Speelt de video echt in de regio van de bezoeker? De Worker draait in een Cloudflare-locatie vlak bij de bezoeker,
+// dus YouTube beoordeelt het verzoek vanuit (ongeveer) hetzelfde land.
+async function hlAvail(v, cc) {
+  let x = ""; try { x = await hlGet("https://www.youtube.com/watch?v=" + v + "&hl=en&_r=" + (cc || "x"), 21600); } catch (e) { return { ok: true, emb: true, d: 0 }; }
+  if (!x) return { ok: true, emb: true, d: 0 };
+  const st = (x.match(/"playabilityStatus":\{"status":"([A-Z_]+)"/) || [])[1] || "", m = x.match(/"availableCountries":\[([^\]]*)\]/);
+  const list = m ? (m[1].match(/[A-Z]{2}/g) || []) : null, emb = !/"playableInEmbed":false/.test(x);
+  const d = Date.parse((x.match(/"(?:publishDate|uploadDate)":"([^"]+)"/) || [])[1] || "") || 0;
+  const ok = (!st || st === "OK") && (!list || !cc || list.includes(cc));
+  return { ok, emb, d, st };
 }
+
 
 // ---- Vooraf ophalen (cron): populaire competities en clubs staan klaar in de cache ----
 const WL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103,119,253,307,262];
@@ -280,22 +291,30 @@ export default {
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
       const H = { ...cors, "content-type": "application/json" };
-      const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
+      const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("v:")) { const a = await hlAvail(dgv.slice(2), String((req.cf && req.cf.country) || "")); return new Response(JSON.stringify({ ...a, cc: req.cf && req.cf.country, colo: req.cf && req.cf.colo }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
-      const ck = new Request("https://hlcache.scoreatlas/fx2/" + q.id), c = caches.default, hit = await c.match(ck);
+      const ck = new Request("https://hlcache.scoreatlas/fx3/" + q.id), c = caches.default, hit = await c.match(ck);
       const cc = String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase();
       let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
       if (!Array.isArray(L)) {
         let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {}
-        const seen = new Set(); L = [...A, ...B].filter(x => x && x.v && !seen.has(x.v) && seen.add(x.v)).slice(0, 6);
-        for (const x of L) { try { const a = await hlAvail(x.v); x.cc = a.cc; x.emb = a.emb; } catch (e) {} }
-        ctx.waitUntil(c.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 21600 : 1200) } })));
+        const seen = new Set(); L = [...A, ...B].filter(x => x && x.v && !seen.has(x.v) && seen.add(x.v)).slice(0, 8);
+        ctx.waitUntil(c.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 10800 : 1200) } })));
       }
-      // Kies de video die in het land van de bezoeker mag spelen (Turkije → Turkse kanalen, Europa → wat daar open is)
-      const ok = x => !cc || !x.cc || x.cc.includes(cc);
-      const pick = L.find(x => ok(x) && x.emb !== false) || L.find(x => ok(x));
-      const r = pick ? { v: pick.v, t: pick.t, c: pick.c, ...(pick.emb === false ? { ne: 1 } : {}) } : null;
+      // Voorkeur: Turkije → Turkse zender eerst; elders → officiële clubkanalen eerst (die zijn meestal wereldwijd te zien)
+      const BTRs = new Set(["UCPe9vNjHF1kEExT5kHwc7aw", "UCzzylIZKbeIDhohxAaQFy1Q", "UCRiplhSB19YwGQ2unSHQJig", "UCJElRTCNEmLemgirqvsW63Q"]);
+      const rank = x => cc === "TR" ? (BTRs.has(x.cid) ? 0 : x.club ? 1 : 2) : (x.club ? 0 : BTRs.has(x.cid) ? 2 : 1);
+      const C = L.slice().sort((a, b) => rank(a) - rank(b));
+      let pick = null, alt = null;
+      for (const x of C) {
+        let a; try { a = await hlAvail(x.v, cc); } catch (e) { continue; }
+        if (!a.ok) continue;
+        if (q.ts && a.d && (a.d < q.ts - 2 * 3600e3 || a.d > q.ts + 5 * 86400e3)) continue;
+        if (a.emb) { pick = x; break; } if (!alt) alt = { ...x, ne: 1 };
+      }
+      pick = pick || alt;
+      const r = pick ? { v: pick.v, t: pick.t, c: pick.c, ...(pick.ne ? { ne: 1 } : {}) } : null;
       return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 600) } });
     }
     if (u.pathname === "/src") {
