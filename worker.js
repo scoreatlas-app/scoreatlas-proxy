@@ -118,12 +118,14 @@ async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
   const hit = await c.match(key); if (hit) { try { return await hit.json(); } catch (e) {} }
   const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } }); const j = await r.json();
+  if (j && j.errors && Object.keys(j.errors).length) TWERR.e = TWERR.e || JSON.stringify(j.errors).slice(0, 200);
   if (!(j && j.errors && Object.keys(j.errors).length)) await c.put(key, new Response(JSON.stringify(j), { headers: { "Cache-Control": "public, max-age=" + ttlS } }));
   return j;
 }
+const TWERR = {};
 async function totwData(env, lg, season, rnd) {
-  const FIN = ["FT", "AET", "PEN"];
-  let rounds = []; if (!rnd) { const j = await twGet(env, "/fixtures/rounds?league=" + lg + "&season=" + season, 21600); rounds = (j.response || []).filter(r => /Regular Season/i.test(r)); }
+  const FIN = ["FT", "AET", "PEN"]; TWERR.e = "";
+  let rounds = []; if (!rnd) { const j = await twGet(env, "/fixtures/rounds?league=" + lg + "&season=" + season, 21600); rounds = (j.response || []).filter(r => /Regular Season/i.test(r)); const cj = await twGet(env, "/fixtures/rounds?league=" + lg + "&season=" + season + "&current=true", 1800), cur = (cj.response || [])[0], ci = rounds.indexOf(cur); if (ci >= 0) rounds = rounds.slice(0, ci + 1); }
   let R = rnd ? "Regular Season - " + rnd : null, fx = [];
   const load = async r => ((await twGet(env, "/fixtures?league=" + lg + "&season=" + season + "&round=" + encodeURIComponent(r), 1800)).response || []);
   if (!R) { // laatste ronde waarvan (bijna) alle wedstrijden gespeeld zijn
@@ -143,7 +145,7 @@ async function totwData(env, lg, season, rnd) {
   const XI = { F: pick("F", 3), M: pick("M", 3), D: pick("D", 4), G: pick("G", 1) };
   const all = [...XI.F, ...XI.M, ...XI.D, ...XI.G]; const best = all.slice().sort((a, b) => b.rt - a.rt)[0];
   const l0 = (fx[0] || {}).league || {};
-  return { league: l0.name || "", logo: l0.logo || "", season, round: (R || "").replace(/\D+/g, " ").trim().split(" ").pop() || "", n: fx.length, best: best ? best.id : 0, XI };
+  return { league: l0.name || "", logo: l0.logo || "", season, round: (R || "").replace(/\D+/g, " ").trim().split(" ").pop() || "", n: fx.length, best: best ? best.id : 0, XI, ...(TWERR.e ? { e: TWERR.e } : {}) };
 }
 const TOTW_HTML = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ScoreAtlas · Haftanın 11'i</title>
 <style>body{margin:0;background:#0b3d1f;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;text-align:center}canvas{width:100%;max-width:540px;height:auto;display:block;margin:12px auto;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.4)}button{font:inherit;font-weight:800;font-size:17px;padding:13px 22px;border:0;border-radius:999px;background:#fff;color:#0b4d26;margin:6px}p{opacity:.8;font-size:13px;margin:6px 16px 18px}</style></head><body>
