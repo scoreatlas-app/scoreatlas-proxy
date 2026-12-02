@@ -93,7 +93,7 @@ async function hlFind(q) {
     for (const e of f.v) {
       if (q.ts && (e.p < q.ts - 3600e3 || e.p > q.ts + 4 * 86400e3)) continue;
       const t = hlN(e.t); if (!HLW.test(t)) continue;
-      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) out.push({ v: e.v, t: e.t, c: f.c, cid: f.id });
+      if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) out.push({ v: e.v, t: e.t, c: f.c, cid: f.id, p: e.p });
     }
   }
   return out;
@@ -320,7 +320,12 @@ export default {
         if (!homeOk(x)) { LOG.push([x.c, "home"]); continue; } if (++tries > 4) break;
         let a; try { a = await hlAvail(x.v, cc); } catch (e) { continue; } LOG.push([x.c, x.t.slice(0, 40), a.st, a.rs, a.ok, a.d ? new Date(a.d).toISOString().slice(0, 10) : ""]);
         if (!a.ok) continue;
-        if (q.ts && a.d && (a.d < q.ts - 2 * 3600e3 || a.d > q.ts + 5 * 86400e3)) continue;
+        // Datum zeker weten (anders kan een oud duel tussen dezelfde clubs verschijnen)
+        let d = a.d || x.p || 0;
+        if (!d && x.cid) { try { const f = await hlFeed(x.cid); const e = f.v.find(z => z.v === x.v); if (e) d = e.p; } catch (e) {} }
+        const ssn = /\b20\d\d\b/.test(x.t); // hlYr heeft een verkeerd jaar al afgewezen
+        if (q.ts && !d && !ssn) { LOG.push([x.c, "geen datum"]); continue; }
+        if (q.ts && d && (d < q.ts - 2 * 3600e3 || d > q.ts + 5 * 86400e3)) { LOG.push([x.c, "oude datum"]); continue; }
         if (a.emb) { pick = x; break; } if (!alt) alt = { ...x, ne: 1 };
       }
       pick = pick || alt;
