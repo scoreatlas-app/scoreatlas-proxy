@@ -542,7 +542,10 @@ export default {
       }
       const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
       if (up.ok && !bad) {
-        const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=" + Math.max(21600, Math.round(T / 1000)), "x-ts": String(Date.now()) } });
+        // Eén wedstrijd (/fixtures?id=) die al 3+ uur afgelopen is: markeren, dan geldt het antwoord 6 uur als vers (zoals _f=1)
+        let fin = "";
+        if (/^\/fixtures\?id=\d+$/.test(path)) { try { const f = (JSON.parse(txt).response || [])[0]; if (f && ["FT", "AET", "PEN"].includes(f.fixture.status.short) && f.fixture.timestamp && Date.now() / 1000 - f.fixture.timestamp > 3 * 3600) fin = "1"; } catch (e) {} }
+        const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=" + Math.max(21600, Math.round(T / 1000)), "x-ts": String(Date.now()), ...(fin ? { "x-fin": fin } : {}) } });
         ctx.waitUntil(cache.put(key, st));
       }
       return { txt, status: up.status, ok: up.ok && !bad };
@@ -552,14 +555,16 @@ export default {
     const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
-    const maxStale = dayOff(path) !== null && T <= 60000 ? 600000 : T <= 60000 ? 120000 : Math.max(21600000, T); // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
+    const TF = res && res.headers.get("x-fin") === "1" ? Math.max(T, 21600000) : T; // afgelopen wedstrijd (zie x-fin): 6 uur vers
+    const maxStale = dayOff(path) !== null && TF <= 60000 ? 600000 : TF <= 60000 ? 120000 : Math.max(21600000, TF); // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
     if (res && age <= maxStale) {
-      if (age > T) ctx.waitUntil(fetchFresh(2)); // verouderd: direct tonen, op achtergrond verversen
+      if (age > TF) ctx.waitUntil(fetchFresh(2)); // verouderd: direct tonen, op achtergrond verversen
     } else {
       res = (await fetchFresh(3)).r;
     }
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "no-store");
+    out.headers.delete("x-fin");
     Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
     return out;
   }
