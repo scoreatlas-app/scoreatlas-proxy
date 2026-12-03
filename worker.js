@@ -543,8 +543,10 @@ export default {
       const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
       if (up.ok && !bad) {
         // Eén wedstrijd (/fixtures?id=) die al 3+ uur afgelopen is: markeren, dan geldt het antwoord 6 uur als vers (zoals _f=1)
+        // Zelfde voor /fixtures?ids= en de wedstrijdlijst van een vorige dag (/fixtures?date=): alleen als ALLE wedstrijden erin 3+ uur geleden begonnen en definitief klaar zijn
         let fin = "";
         if (/^\/fixtures\?id=\d+$/.test(path)) { try { const f = (JSON.parse(txt).response || [])[0]; if (f && ["FT", "AET", "PEN"].includes(f.fixture.status.short) && f.fixture.timestamp && Date.now() / 1000 - f.fixture.timestamp > 3 * 3600) fin = "1"; } catch (e) {} }
+        else if (/^\/fixtures\?ids=[\d-]+$/.test(path) || (/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) < 0)) { try { const L = JSON.parse(txt).response || [], now = Date.now() / 1000; if (L.length && L.every(f => f && f.fixture && ["FT", "AET", "PEN", "CANC", "ABD", "AWD", "WO"].includes(f.fixture.status.short) && f.fixture.timestamp && now - f.fixture.timestamp > 3 * 3600)) fin = "1"; } catch (e) {} }
         const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=" + Math.max(21600, Math.round(T / 1000)), "x-ts": String(Date.now()), ...(fin ? { "x-fin": fin } : {}) } });
         ctx.waitUntil(cache.put(key, st));
       }
