@@ -228,11 +228,11 @@ async function coTeam(env, tid) {
   const now = Date.now() / 1000, car = (best.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start) / 1000, e: k.end ? Date.parse(k.end) / 1000 + 86400 : now })).filter(k => !isNaN(k.s)).sort((a, b) => b.s - a.s);
   const M = [], seen = new Set(); let calls = 0;
   for (const k of car) {
-    if (M.length >= 100 || calls >= 8) break;
+    if (M.length >= 100 || calls >= 6) break;
     const ye = new Date(k.e * 1000).getUTCFullYear(), ys = new Date(k.s * 1000).getUTCFullYear() - 1;
     const part = [];
-    for (let y = ye; y >= ys && calls < 8; y--) {
-      calls++; let L = []; try { L = await coFx(env, k.id, y); } catch (e) { if (calls >= 8) break; continue; }
+    for (let y = ye; y >= ys && calls < 6; y--) {
+      calls++; let L = []; try { L = await coFx(env, k.id, y); } catch (e) { if (calls >= 6) break; continue; }
       for (const f of L) if (f[1] >= k.s && f[1] <= k.e && !seen.has(f[0])) { seen.add(f[0]); part.push(f); }
       if (M.length + part.length >= 100 && y < ye) break;
     }
