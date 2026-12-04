@@ -263,13 +263,13 @@ async function coachStep(env) {
     await st.fetch("https://chat/co-put", { method: "POST", body: JSON.stringify(nw) });
     return;
   }
-  // 2) de club met de oudste gegevens bijwerken (hooguit 1x per 20 uur)
+  // 2) de club met de oudste gegevens bijwerken (1x per week; trainers wisselen niet vaak = minder API-verbruik)
   let pick = null, pt = Infinity;
   for (const [id] of COL) { const o = by[id]; if (!o || !o.teams) continue; for (const t of o.teams) { const r = o.rows[t.id], tt = r ? r.t : 0; if (tt < pt) { pt = tt; pick = [o, t]; } } }
-  if (!pick || Date.now() - pt < 20 * 36e5) return;
+  if (!pick || Date.now() - pt < 7 * 864e5) return;
   const [o, t] = pick;
   let r = null; try { r = await coTeam(env, t.id); } catch (e) { r = null; }
-  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), t: Date.now() - 16 * 36e5 }; // mislukt: over ca. 4 uur opnieuw
+  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), t: Date.now() - 7 * 864e5 + 4 * 36e5 }; // mislukt: over ca. 4 uur opnieuw
   await st.fetch("https://chat/co-put", { method: "POST", body: JSON.stringify(o) });
 }
 async function refJob(env, k) {
