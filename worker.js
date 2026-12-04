@@ -209,6 +209,69 @@ async function apiJ(path, env) {
   if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api");
   return j.response || [];
 }
+// ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
+const COL = [[39, "Premier League"], [140, "La Liga"], [135, "Serie A"], [78, "Bundesliga"], [61, "Ligue 1"], [88, "Eredivisie"], [203, "Süper Lig"], [94, "Primeira Liga"], [144, "Jupiler Pro League"], [179, "Scottish Premiership"]];
+async function coFx(env, team, season) {
+  const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
+  if (hit) { try { return await hit.json(); } catch (e) {} }
+  const L = (await apiJ("/fixtures?team=" + team + "&season=" + season, env)).filter(f => ["FT", "AET", "PEN"].includes(f.fixture.status.short)).map(f => [f.fixture.id, f.fixture.timestamp, f.teams.home.id, f.teams.away.id, f.goals.home, f.goals.away, f.fixture.status.short === "PEN" ? 1 : 0]);
+  const cur = new Date().getUTCFullYear(), old = season < cur - 1;
+  await c.put(key, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (old ? 2592000 : 43200) } }));
+  return L;
+}
+async function coTeam(env, tid) {
+  const cs = await apiJ("/coachs?team=" + tid, env);
+  let best = null, bs = "";
+  for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) { best = c; bs = k.start || ""; }
+  if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
+  if (!best) return null;
+  const now = Date.now() / 1000, car = (best.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start) / 1000, e: k.end ? Date.parse(k.end) / 1000 + 86400 : now })).filter(k => !isNaN(k.s)).sort((a, b) => b.s - a.s);
+  const M = [], seen = new Set(); let calls = 0;
+  for (const k of car) {
+    if (M.length >= 100 || calls >= 8) break;
+    const ye = new Date(k.e * 1000).getUTCFullYear(), ys = new Date(k.s * 1000).getUTCFullYear() - 1;
+    const part = [];
+    for (let y = ye; y >= ys && calls < 8; y--) {
+      calls++; let L = []; try { L = await coFx(env, k.id, y); } catch (e) { if (calls >= 8) break; continue; }
+      for (const f of L) if (f[1] >= k.s && f[1] <= k.e && !seen.has(f[0])) { seen.add(f[0]); part.push(f); }
+      if (M.length + part.length >= 100 && y < ye) break;
+    }
+    part.sort((a, b) => b[1] - a[1]).forEach(f => { const h = f[2] === k.id, gf = h ? f[4] : f[5], ga = h ? f[5] : f[4]; M.push({ t: f[1], p: f[6] || gf === ga ? 1 : gf > ga ? 3 : 0, cur: k.id === tid }); });
+  }
+  M.sort((a, b) => b.t - a.t);
+  const ag = a => { const n = a.length, p = a.reduce((s, x) => s + x.p, 0); return { n, p: n ? Math.round(p / n * 100) / 100 : null }; };
+  const m50 = M.slice(0, 50), a50 = ag(m50), a100 = ag(M.slice(0, 100)), ac = ag(M.filter(x => x.cur));
+  return { c: best.name || "", cid: best.id, ph: best.photo || "", nat: best.nationality || "", st: bs, n50: a50.n, p50: a50.p, n100: a100.n, p100: a100.p, nc: ac.n, pc: ac.p, w: m50.filter(x => x.p === 3).length, d: m50.filter(x => x.p === 1).length, l: m50.filter(x => x.p === 0).length };
+}
+async function coachStep(env) {
+  if (!env.CHAT || !env.API_KEY) return;
+  const mi = new Date().getUTCMinutes();
+  if (mi % 3 !== 1 || mi % 20 < 3) return; // niet tegelijk met prewarm; ca. 20 clubs per uur
+  const st = env.CHAT.get(env.CHAT.idFromName("__coach")), all = await (await st.fetch("https://chat/co-all")).json(), by = {};
+  (all || []).forEach(o => by[o.id] = o);
+  const d = new Date(), y = d.getUTCFullYear(), S = d.getUTCMonth() >= 6 ? y : y - 1;
+  // 1) competitie zonder (verse) clublijst: eerst de clubs ophalen
+  for (const [id, n] of COL) {
+    const o = by[id];
+    if (o && o.teams && o.teams.length && Date.now() - (o.tt || 0) < 7 * 864e5) continue;
+    let rows = []; let s = S;
+    for (const ss of [S, S - 1]) { try { const r = await apiJ("/standings?league=" + id + "&season=" + ss, env); const g = r[0] && r[0].league && r[0].league.standings; if (g && g.length) { rows = g.flat(); s = ss; break; } } catch (e) {} }
+    if (!rows.length) continue;
+    const seenT = new Set(), teams = rows.filter(r => r.team && !seenT.has(r.team.id) && seenT.add(r.team.id)).map(r => ({ id: r.team.id, n: r.team.name, lg: r.team.logo || "", rk: r.rank }));
+    const nw = { id, n, s, tt: Date.now(), teams, rows: (o && o.rows) || {} };
+    Object.keys(nw.rows).forEach(k => { if (!teams.some(t => String(t.id) === k)) delete nw.rows[k]; });
+    await st.fetch("https://chat/co-put", { method: "POST", body: JSON.stringify(nw) });
+    return;
+  }
+  // 2) de club met de oudste gegevens bijwerken (hooguit 1x per 20 uur)
+  let pick = null, pt = Infinity;
+  for (const [id] of COL) { const o = by[id]; if (!o || !o.teams) continue; for (const t of o.teams) { const r = o.rows[t.id], tt = r ? r.t : 0; if (tt < pt) { pt = tt; pick = [o, t]; } } }
+  if (!pick || Date.now() - pt < 20 * 36e5) return;
+  const [o, t] = pick;
+  let r = null; try { r = await coTeam(env, t.id); } catch (e) { r = null; }
+  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), t: Date.now() - 16 * 36e5 }; // mislukt: over ca. 4 uur opnieuw
+  await st.fetch("https://chat/co-put", { method: "POST", body: JSON.stringify(o) });
+}
 async function refJob(env, k) {
   const id = RL[k % RL.length], y = new Date().getUTCFullYear();
   let fx = [], season = y;
@@ -237,7 +300,7 @@ async function refJob(env, k) {
 
 export default {
   async scheduled(ev, env, ctx) {
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -326,6 +389,16 @@ export default {
       if (body && body.length > 1500) return new Response("Too large", { status: 413, headers: cors });
       const r = await env.CHAT.get(env.CHAT.idFromName("__am")).fetch("https://chat/am?ip=" + encodeURIComponent(req.headers.get("cf-connecting-ip") || ""), { method: req.method, body });
       return new Response(r.body, { status: r.status, headers: H });
+    }
+    if (u.pathname === "/trainers") {
+      // Trainers-ranglijst (punten per wedstrijd), per competitie; gegevens bouwt coachStep (cron) op
+      if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
+      if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
+      const r = await env.CHAT.get(env.CHAT.idFromName("__coach")).fetch("https://chat/co-all");
+      const out = new Response(r.body, r);
+      Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
+      out.headers.set("Cache-Control", "public, max-age=600");
+      return out;
     }
     if (u.pathname === "/refs") {
       if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
@@ -594,6 +667,8 @@ export class Chat {
     if (u.pathname === "/sc-get") { return J((await this.s.storage.get("s:" + u.searchParams.get("id"))) || null); }
     if (u.pathname === "/sc-all") { const m = await this.s.storage.list({ prefix: "s:" }); const all = []; for (const v of m.values()) (v.rows || []).forEach(x => all.push(x)); all.sort((a, b) => b.sc - a.sc); return J({ t: Math.max(0, ...[...m.values()].map(v => v.t || 0)), n: m.size, rows: all.slice(0, 100), dg: [...m.values()].map(v => ({ id: v.id, c: (v.rows || []).length, e: v.err || "" })), pg: await this.s.storage.get("pg").then(p => p ? { id: p.id, p: p.p, tot: p.tot, seen: p.seen, rows: p.rows.length, err: p.err, smp: p.smp } : null) }); }
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
+    if (u.pathname === "/co-put") { const b = JSON.parse(await req.text()); await this.s.storage.put("c:" + b.id, b); return J({ ok: 1 }); }
+    if (u.pathname === "/co-all") { const m = await this.s.storage.list({ prefix: "c:" }); return J([...m.values()]); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
     if (req.method === "GET") {
