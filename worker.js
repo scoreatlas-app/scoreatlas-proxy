@@ -639,7 +639,7 @@ export default {
     }
     const out = new Response(res.body, res);
     // Definitief afgelopen (x-fin, 3+ uur na aftrap): browser mag het 1 uur bewaren = geen nieuw verzoek bij terugkeren. Al het andere (live) blijft no-store.
-    out.headers.set("Cache-Control", out.headers.get("x-fin") === "1" && !/live=/.test(path) ? "public, max-age=3600" : "no-store");
+    out.headers.set("Cache-Control", (out.headers.get("x-fin") === "1" || ttl(path) >= 86400) && !/live=/.test(path) ? "public, max-age=3600" : "no-store"); // ook vaste gegevens (teams, competities, landen, stadions, trainers, oude seizoenen; server bewaart die 1+ dag) mag de browser 1 uur bewaren
     out.headers.delete("x-fin");
     Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
     return out;
