@@ -70,12 +70,12 @@ async function hlSearch(qs) {
 }
 async function hlFind2(q) {
   const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean), ok = new Map();
-  for (const h of hs) { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} }
+  await Promise.all(hs.map(async h => { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} })); // parallel = veel sneller
   const out = [], tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
   const LW = { NL: "samenvatting", BE: "samenvatting", DE: "zusammenfassung", AT: "zusammenfassung", CH: "zusammenfassung", ES: "resumen", IT: "sintesi", FR: "résumé", PT: "resumo", TR: "özet" }[q.cc || ""];
   const qs = [q.h + " " + q.a + (tr ? " özet" : " highlights")]; if (tr) qs.push(q.h + " " + q.a + " highlights"); else if (LW && LW !== "özet") qs.push(q.h + " " + q.a + " " + LW);
-  for (const s0 of qs) {
-    let L = []; try { L = await hlSearch(s0); } catch (e) {}
+  const RS = await Promise.all(qs.map(s0 => hlSearch(s0).catch(() => []))); // zoekopdrachten tegelijk
+  for (const L of RS) {
     for (const e of L) {
       const t = hlN(e.t), cn = hlN(e.c); if (!HLW.test(t) || !hlYr(e.t, q.ts)) continue;
       if (mAge && e.age >= 0 && (e.age > mAge + 86400e3 || e.age < mAge - 5 * 86400e3)) continue;
@@ -90,8 +90,9 @@ async function hlFind2(q) {
 }
 async function hlFind(q) {
   const out = [], hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean);
-  for (const h of hs) {
-    let f; try { f = await hlFeed(h); } catch (e) { continue; }
+  const FS = await Promise.all(hs.map(h => hlFeed(h).catch(() => null))); // alle kanalen tegelijk
+  for (const f of FS) {
+    if (!f) continue;
     for (const e of f.v) {
       if (q.ts && (e.p < q.ts - 3600e3 || e.p > q.ts + 4 * 86400e3)) continue;
       const t = hlN(e.t); if (!HLW.test(t)) continue;
@@ -476,11 +477,13 @@ export default {
       const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("v:")) { const a = await hlAvail(dgv.slice(2), String((req.cf && req.cf.country) || "")); return new Response(JSON.stringify({ ...a, cc: req.cf && req.cf.country, colo: req.cf && req.cf.colo }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
+      const rk = new Request("https://hlcache.scoreatlas/res1/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase());
+      if (!u.searchParams.get("dbg")) { const rh = await caches.default.match(rk); if (rh) return new Response(await rh.text(), { headers: { ...H, "Cache-Control": "private, max-age=1800" } }); } // al gevonden: direct antwoord
       const ck = new Request("https://hlcache.scoreatlas/fx4/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase()), c = caches.default, hit = await c.match(ck);
       const cc = String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase(); q.cc = cc;
       let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
       if (!Array.isArray(L)) {
-        let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {}
+        const [A, B] = await Promise.all([hlFind(q).catch(() => []), hlFind2(q).catch(() => [])]); // tegelijk
         const seen = new Set(); L = [...A, ...B].filter(x => x && x.v && !seen.has(x.v) && seen.add(x.v)).slice(0, 8);
         ctx.waitUntil(c.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 10800 : 180) } })));
       }
@@ -493,6 +496,8 @@ export default {
       const homeOk = x => (!trOnly(x) || !cc || cc === "TR") && (!HOME[x.cid] || !cc || HOME[x.cid].split(" ").includes(cc));
       const rank = x => (HOME[x.cid] && cc && HOME[x.cid].split(" ").includes(cc)) || (cc === "TR" && BTRs.has(x.cid)) ? 0 : x.club ? 1 : HOME[x.cid] ? 3 : 2;
       const C = L.slice().sort((a, b) => rank(a) - rank(b));
+      // Beschikbaarheid van de eerste 4 geschikte kandidaten tegelijk ophalen (hlGet cachet ze; de lus hieronder gebruikt dan de cache)
+      await Promise.all(C.filter(x => homeOk(x) && !HLBAD.test(hlN(x.t))).slice(0, 4).map(x => hlAvail(x.v, cc).catch(() => null)));
       let pick = null, alt = null;
       let tries = 0; const LOG = [];
       for (const x of C) {
@@ -510,6 +515,7 @@ export default {
       pick = pick || alt;
       const r = pick ? { v: pick.v, t: pick.t, c: pick.c, ...(pick.ne ? { ne: 1 } : {}) } : null;
       if (u.searchParams.get("dbg")) return new Response(JSON.stringify({ cc, colo: req.cf && req.cf.colo, n: L.length, cand: L.map(x => [x.c, x.t.slice(0, 50), x.club ? "club" : ""]), log: LOG, r }, null, 1), { headers: H });
+      if (r) ctx.waitUntil(caches.default.put(rk, new Response(JSON.stringify(r), { headers: { "Cache-Control": "public, max-age=3600" } })));
       return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 60) } });
     }
     if (u.pathname === "/src") {
