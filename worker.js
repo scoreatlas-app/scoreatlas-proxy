@@ -391,8 +391,8 @@ export default {
       return new Response(r.body, { status: r.status, headers: H });
     }
     if (u.pathname === "/trainers") {
-      // Trainers-ranglijst (punten per wedstrijd), per competitie; gegevens bouwt coachStep (cron) op
-      if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
+      // Trainers-ranglijst (punten per wedstrijd), per competitie; gegevens bouwt coachStep (cron) op. Leest alleen opgeslagen gegevens (geen API-verbruik)
+      if (req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
       if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
       const r = await env.CHAT.get(env.CHAT.idFromName("__coach")).fetch("https://chat/co-all");
       const out = new Response(r.body, r);
