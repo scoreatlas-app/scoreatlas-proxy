@@ -565,7 +565,8 @@ export default {
       res = (await fetchFresh(3)).r;
     }
     const out = new Response(res.body, res);
-    out.headers.set("Cache-Control", "no-store");
+    // Definitief afgelopen (x-fin, 3+ uur na aftrap): browser mag het 1 uur bewaren = geen nieuw verzoek bij terugkeren. Al het andere (live) blijft no-store.
+    out.headers.set("Cache-Control", out.headers.get("x-fin") === "1" && !/live=/.test(path) ? "public, max-age=3600" : "no-store");
     out.headers.delete("x-fin");
     Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
     return out;
