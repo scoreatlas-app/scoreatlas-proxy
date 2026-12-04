@@ -210,7 +210,8 @@ async function apiJ(path, env) {
   return j.response || [];
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
-const COL = [[39, "Premier League"], [140, "La Liga"], [135, "Serie A"], [78, "Bundesliga"], [61, "Ligue 1"], [88, "Eredivisie"], [203, "Süper Lig"], [94, "Primeira Liga"], [144, "Jupiler Pro League"], [179, "Scottish Premiership"]];
+const COL = [[203, "Süper Lig"]]; // alleen Türkiye (op verzoek); andere competities weg = veel minder API-verbruik
+const COV = 2, COCALLS = 16; // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 async function coFx(env, team, season) {
   const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
   if (hit) { try { return await hit.json(); } catch (e) {} }
@@ -226,22 +227,24 @@ async function coTeam(env, tid) {
   if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) return null;
   const now = Date.now() / 1000, car = (best.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start) / 1000, e: k.end ? Date.parse(k.end) / 1000 + 86400 : now })).filter(k => !isNaN(k.s)).sort((a, b) => b.s - a.s);
-  const M = [], seen = new Set(); let calls = 0;
+  const M = [], seen = new Set(); let calls = 0, err = 0;
   for (const k of car) {
-    if (M.length >= 100 || calls >= 6) break;
+    if (M.length >= 100 || calls >= COCALLS) break;
     const ye = new Date(k.e * 1000).getUTCFullYear(), ys = new Date(k.s * 1000).getUTCFullYear() - 1;
     const part = [];
-    for (let y = ye; y >= ys && calls < 6; y--) {
-      calls++; let L = []; try { L = await coFx(env, k.id, y); } catch (e) { if (calls >= 6) break; continue; }
+    for (let y = ye; y >= ys && calls < COCALLS; y--) {
+      calls++; let L = []; try { L = await coFx(env, k.id, y); } catch (e) { err++; if (calls >= COCALLS) break; continue; }
+      await new Promise(r => setTimeout(r, 350)); // rustig aan: de site deelt de API-limiet per minuut
       for (const f of L) if (f[1] >= k.s && f[1] <= k.e && !seen.has(f[0])) { seen.add(f[0]); part.push(f); }
       if (M.length + part.length >= 100 && y < ye) break;
     }
     part.sort((a, b) => b[1] - a[1]).forEach(f => { const h = f[2] === k.id, gf = h ? f[4] : f[5], ga = h ? f[5] : f[4]; M.push({ t: f[1], p: f[6] || gf === ga ? 1 : gf > ga ? 3 : 0, cur: k.id === tid }); });
   }
   M.sort((a, b) => b.t - a.t);
+  if (err && M.length < 50) return null; // onvolledig door API-fout: later opnieuw i.p.v. te weinig wedstrijden tonen
   const ag = a => { const n = a.length, p = a.reduce((s, x) => s + x.p, 0); return { n, p: n ? Math.round(p / n * 100) / 100 : null }; };
   const m50 = M.slice(0, 50), a50 = ag(m50), a100 = ag(M.slice(0, 100)), ac = ag(M.filter(x => x.cur));
-  return { c: best.name || "", cid: best.id, ph: best.photo || "", nat: best.nationality || "", st: bs, n50: a50.n, p50: a50.p, n100: a100.n, p100: a100.p, nc: ac.n, pc: ac.p, w: m50.filter(x => x.p === 3).length, d: m50.filter(x => x.p === 1).length, l: m50.filter(x => x.p === 0).length };
+  return { v: COV, c: best.name || "", cid: best.id, ph: best.photo || "", nat: best.nationality || "", st: bs, n50: a50.n, p50: a50.p, n100: a100.n, p100: a100.p, nc: ac.n, pc: ac.p, w: m50.filter(x => x.p === 3).length, d: m50.filter(x => x.p === 1).length, l: m50.filter(x => x.p === 0).length };
 }
 async function coachStep(env) {
   if (!env.CHAT || !env.API_KEY) return;
@@ -265,11 +268,11 @@ async function coachStep(env) {
   }
   // 2) de club met de oudste gegevens bijwerken (1x per week; trainers wisselen niet vaak = minder API-verbruik)
   let pick = null, pt = Infinity;
-  for (const [id] of COL) { const o = by[id]; if (!o || !o.teams) continue; for (const t of o.teams) { const r = o.rows[t.id], tt = r ? r.t : 0; if (tt < pt) { pt = tt; pick = [o, t]; } } }
+  for (const [id] of COL) { const o = by[id]; if (!o || !o.teams) continue; for (const t of o.teams) { const r = o.rows[t.id], tt = !r ? 0 : r.v === COV || !r.c ? r.t || 0 : 1; /* oude berekening (v1) = zo snel mogelijk opnieuw */ if (tt < pt) { pt = tt; pick = [o, t]; } } }
   if (!pick || Date.now() - pt < 7 * 864e5) return;
   const [o, t] = pick;
   let r = null; try { r = await coTeam(env, t.id); } catch (e) { r = null; }
-  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), t: Date.now() - 7 * 864e5 + 4 * 36e5 }; // mislukt: over ca. 4 uur opnieuw
+  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), v: COV, t: Date.now() - 7 * 864e5 + 36e5 }; // mislukt: over ca. 1 uur opnieuw
   await st.fetch("https://chat/co-put", { method: "POST", body: JSON.stringify(o) });
 }
 async function refJob(env, k) {
@@ -395,7 +398,8 @@ export default {
       if (req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
       if (!env.CHAT) return new Response("[]", { headers: { ...cors, "content-type": "application/json" } });
       const r = await env.CHAT.get(env.CHAT.idFromName("__coach")).fetch("https://chat/co-all");
-      const out = new Response(r.body, r);
+      let arr = []; try { arr = (await r.json()).filter(o => COL.some(c => c[0] === o.id)); } catch (e) {}
+      const out = new Response(JSON.stringify(arr), { headers: { "content-type": "application/json" } });
       Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
       out.headers.set("Cache-Control", "public, max-age=600");
       return out;
