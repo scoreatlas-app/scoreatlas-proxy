@@ -210,8 +210,25 @@ async function capi(env, path, ttl) {
   await caches.default.put(k, new Response(JSON.stringify(r), { headers: { "Cache-Control": "public, max-age=" + ttl } }));
   return r;
 }
+// Huidige trainer volgens de opstelling van de laatste gespeelde wedstrijd (betrouwbaarder dan /coachs, dat loopt soms achter)
+async function luCoach(env, tid) {
+  try {
+    const L = await capi(env, "/fixtures?team=" + tid + "&last=1", 10800); const f = L[0]; if (!f || !f.fixture) return 0;
+    const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid);
+    if (u && u.coach && u.coach.id) { LUT[tid] = (f.fixture.timestamp || 0) * 1000; return u.coach.id; } return 0;
+  } catch (e) { return 0; }
+}
+const LUT = {};
+// /coachs loopt soms achter: staat de huidige club nog niet open in de loopbaan, dan voegen we die toe (vanaf einde vorige club)
+function coFix(c, tid) {
+  if (!c || !c.career || c.career.some(k => k.team && k.team.id === tid && !k.end)) return c;
+  const ts = c.career.flatMap(k => [k.start ? Date.parse(k.start) : 0, k.end ? Date.parse(k.end) : 0]).filter(x => x > 0), st = ts.length ? Math.max(...ts) + 864e5 : (LUT[tid] || Date.now()) - 864e5 * 30;
+  const d = new Date(st).toISOString().slice(0, 10); // andere "open" clubs sluiten op die datum
+  return { ...c, career: [{ team: { id: tid }, start: d, end: null }, ...c.career.map(k => k.end ? k : { ...k, end: d })] };
+}
 async function cvCoach(env, tid, cid) {
-  if (cid) { const L = await capi(env, "/coachs?id=" + cid, 86400); if (L[0]) return L[0]; }
+  if (!cid) cid = await luCoach(env, tid);
+  if (cid) { const L = await capi(env, "/coachs?id=" + cid, 86400); if (L[0]) return coFix(L[0], tid); }
   const cs = await capi(env, "/coachs?team=" + tid, 43200); let best = null, bs = "";
   for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
@@ -351,7 +368,7 @@ async function apiJ(path, env) {
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[203, "Süper Lig"]]; // alleen Türkiye (op verzoek); andere competities weg = veel minder API-verbruik
-const COV = 2, COCALLS = 16; // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+const COV = 3, COCALLS = 16; // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 async function coFx(env, team, season) {
   const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
   if (hit) { try { return await hit.json(); } catch (e) {} }
@@ -361,8 +378,9 @@ async function coFx(env, team, season) {
   return L;
 }
 async function coTeam(env, tid) {
-  const cs = await apiJ("/coachs?team=" + tid, env);
-  let best = null, bs = "";
+  const lc = await luCoach(env, tid); // trainer uit de laatste opstelling gaat voor
+  const cs = lc ? await capi(env, "/coachs?id=" + lc, 86400) : await apiJ("/coachs?team=" + tid, env);
+  let best = lc && cs[0] ? coFix(cs[0], tid) : null, bs = best ? "9999" : "";
   for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) return null;
@@ -397,9 +415,10 @@ async function coachStep(env) {
   // 1) competitie zonder (verse) clublijst: eerst de clubs ophalen
   for (const [id, n] of COL) {
     const o = by[id];
-    if (o && o.teams && o.teams.length && Date.now() - (o.tt || 0) < 7 * 864e5) continue;
+    if (o && o.teams && o.teams.length && o.s === S && Date.now() - (o.tt || 0) < 7 * 864e5) continue; // ook verversen als de lijst nog van vorig seizoen is
     let rows = []; let s = S;
-    for (const ss of [S, S - 1]) { try { const r = await apiJ("/standings?league=" + id + "&season=" + ss, env); const g = r[0] && r[0].league && r[0].league.standings; if (g && g.length) { rows = g.flat(); s = ss; break; } } catch (e) {} }
+    let fail = false;
+    for (const ss of [S, S - 1]) { try { const r = await apiJ("/standings?league=" + id + "&season=" + ss, env); const g = r[0] && r[0].league && r[0].league.standings; if (g && g.length) { rows = g.flat(); s = ss; break; } } catch (e) { fail = true; break; } } // fout (bv. limiet): NIET terugvallen op vorig seizoen, later opnieuw
     if (!rows.length) continue;
     const seenT = new Set(), teams = rows.filter(r => r.team && !seenT.has(r.team.id) && seenT.add(r.team.id)).map(r => ({ id: r.team.id, n: r.team.name, lg: r.team.logo || "", rk: r.rank }));
     const nw = { id, n, s, tt: Date.now(), teams, rows: (o && o.rows) || {} };
@@ -625,7 +644,7 @@ export default {
       // Trainer tegen trainer; resultaat 12 uur in cache per trainerpaar/teampaar
       const H = { ...cors, "content-type": "application/json; charset=utf-8" }, n = k => +u.searchParams.get(k) || 0, h = n("h"), a = n("a"), ch = n("ch"), ca = n("ca");
       if (!h || !a) return new Response("{}", { headers: H });
-      const k = new Request("https://cvc.scoreatlas/v1/" + h + "-" + a + "-" + ch + "-" + ca), hit = await caches.default.match(k);
+      const k = new Request("https://cvc.scoreatlas/v2/" + h + "-" + a + "-" + ch + "-" + ca), hit = await caches.default.match(k);
       if (hit) return new Response(await hit.text(), { headers: { ...H, "Cache-Control": "public, max-age=3600" } });
       let d; try { d = await coachH2H(env, h, a, ch, ca); } catch (e) { return new Response(JSON.stringify({ err: 1, em: String(e && e.message || e).slice(0, 160) }), { headers: H }); }
       const body = JSON.stringify(d); ctx.waitUntil(caches.default.put(k, new Response(body, { headers: { "Cache-Control": "public, max-age=43200" } })));
