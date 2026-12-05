@@ -594,7 +594,7 @@ export default {
       if (!h || !a) return new Response("{}", { headers: H });
       const k = new Request("https://cvc.scoreatlas/v1/" + h + "-" + a + "-" + ch + "-" + ca), hit = await caches.default.match(k);
       if (hit) return new Response(await hit.text(), { headers: { ...H, "Cache-Control": "public, max-age=3600" } });
-      let d; try { d = await coachH2H(env, h, a, ch, ca); } catch (e) { return new Response(JSON.stringify({ err: 1 }), { headers: H }); }
+      let d; try { d = await coachH2H(env, h, a, ch, ca); } catch (e) { return new Response(JSON.stringify({ err: 1, em: String(e && e.message || e).slice(0, 160) }), { headers: H }); }
       const body = JSON.stringify(d); ctx.waitUntil(caches.default.put(k, new Response(body, { headers: { "Cache-Control": "public, max-age=43200" } })));
       return new Response(body, { headers: { ...H, "Cache-Control": "public, max-age=3600" } });
     }
