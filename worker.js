@@ -186,7 +186,7 @@ async function ffStep(env) {
       for (const id of todo) { const r = await apiJ("/fixtures?id=" + id, env); if (!r[0]) continue; await ffKv(env, "x" + id, ffMatch(r[0])); st.done.push(id); }
       await ffAgg(env, st);
     }
-  } catch (e) { st.e = (st.e || 0) + 1; }
+  } catch (e) { st.e = (st.e || 0) + 1; st.em = String(e && (e.stack || e.message) || e).slice(0, 300); }
   await ffKv(env, "st2", st);
 }
 // ---- ScoreAtlas Haftanın 11'i: beste spelers van een speelronde op basis van API-Football-cijfers ----
@@ -280,7 +280,7 @@ const RL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103
 async function apiJ(path, env) {
   const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
   const j = await r.json();
-  if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api");
+  if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status + " " + JSON.stringify(j.errors || "").slice(0, 120));
   return j.response || [];
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
@@ -549,7 +549,7 @@ export default {
       const H = { ...cors, "content-type": "application/json; charset=utf-8" };
       if (!env.CHAT) return new Response("{}", { headers: H });
       let d = null; try { d = await ffKv(env, "res"); } catch (e) {}
-      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} return new Response(JSON.stringify({ st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e }, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
+      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} return new Response(JSON.stringify({ st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e, em: st.em }, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
       return new Response(JSON.stringify(d || { err: "wait" }), { headers: { ...H, "Cache-Control": "public, max-age=" + (d ? 600 : 60) } });
     }
     if (u.pathname === "/hl") {
