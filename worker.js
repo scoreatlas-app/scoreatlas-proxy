@@ -22,6 +22,7 @@ const ttl = p => {
   if (p.startsWith("/players/profiles")) return 86400;
   if (p.startsWith("/players")) return 10800;
   if (p.startsWith("/injuries")) return 3600;
+  if (p.startsWith("/odds")) return 1800; // oranlar (vooraf): 30 min
   if (/^\/(teams|leagues|venues|countries|trophies|transfers|sidelined)/.test(p)) return 86400;
   return 180;
 };
@@ -761,7 +762,7 @@ export default {
       return JJ({ error: "Not found" }, 404);
     }
     if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
-    if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
+    if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies|odds)/.test(u.pathname) || /^\/odds\/(live|mapping|bookmakers|bets)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
     if (path === "/fixtures?live=all" && env.LIVE) {
       try {
         const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last");
