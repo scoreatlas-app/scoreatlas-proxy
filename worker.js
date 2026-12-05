@@ -321,13 +321,19 @@ const RL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103
 const RLS = { rem: -1, lim: -1, t: 0, hit: 0 };
 // Teller van verzoeken naar API-Football per bron (diagnose minuutlimiet). Per isolate verzameld, elke ~20 s opgeteld in DO "__cnt".
 let UCNT = {}, UFL = Date.now();
+// Afkoelen na een minuutlimiet-weigering: 10 s geen nieuwe verzoeken (geweigerde verzoeken tellen mee en houden de limiet vol)
+let RLC = 0; const RLCK = new Request("https://rlc.scoreatlas/1");
+async function rlCool() { if (Date.now() < RLC) return true; try { const h = await caches.default.match(RLCK); if (h) { RLC = +(await h.text()) || 0; return Date.now() < RLC; } } catch (e) {} return false; }
+function rlSet(ctx) { RLC = Date.now() + 10000; RLS.hit = Date.now(); const p = caches.default.put(RLCK, new Response(String(RLC), { headers: { "Cache-Control": "public, max-age=10" } })).catch(() => {}); if (ctx) ctx.waitUntil(p); return p; }
+const RLTXT = '{"get":"","parameters":[],"errors":{"rateLimit":"Too many requests (cooldown)"},"results":0,"response":[]}';
 const upc = (tag, rl) => { UCNT[tag] = (UCNT[tag] || 0) + 1; if (rl) UCNT["RL:" + tag] = (UCNT["RL:" + tag] || 0) + 1; };
 async function cntFlush(env) { if (!env.CHAT || !Object.keys(UCNT).length) return; const c = UCNT; UCNT = {}; UFL = Date.now(); try { await env.CHAT.get(env.CHAT.idFromName("__cnt")).fetch("https://chat/cnt-add", { method: "POST", body: JSON.stringify({ m: Math.floor(Date.now() / 60000), c }) }); } catch (e) {} }
 function rlNote(r, txt) { try { const a = +r.headers.get("x-ratelimit-remaining"), b = +r.headers.get("x-ratelimit-limit"); if (isFinite(a) && r.headers.get("x-ratelimit-remaining") != null) { RLS.rem = a; RLS.lim = isFinite(b) ? b : RLS.lim; RLS.t = Date.now(); } if (txt && /rateLimit|Too many requests/i.test(txt)) RLS.hit = Date.now(); } catch (e) {} }
 const bgOk = () => Date.now() - RLS.hit > 90000 && !(Date.now() - RLS.t < 60000 && RLS.rem >= 0 && RLS.rem < Math.max(8, RLS.lim * 0.5));
 async function apiJ(path, env) {
+  if (await rlCool()) throw new Error("api cooldown rateLimit");
   const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
-  const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); upc("bg" + path.split("?")[0], /rateLimit|Too many/i.test(JSON.stringify(j.errors || "")));
+  const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); const rlx = /rateLimit|Too many/i.test(JSON.stringify(j.errors || "")); upc("bg" + path.split("?")[0], rlx); if (rlx) await rlSet();
   if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status + " " + JSON.stringify(j.errors || "").slice(0, 120));
   return j.response || [];
 }
@@ -768,12 +774,10 @@ export default {
     // Haalt vers antwoord op bij API-Football; bewaart het 6 uur (als "oud" antwoord blijft het bruikbaar)
     const fetchOnce0 = async (tries) => {
       let up, txt;
-      for (let i = 0; i < tries; i++) {
-        up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
-        txt = await up.text(); rlNote(up, txt); upc("px" + path.split("?")[0], /rateLimit|Too many requests/i.test(txt));
-        if (!/rateLimit|Too many requests/i.test(txt)) break;
-        if (i < tries - 1) await new Promise(r => setTimeout(r, 700 * (i + 1)));
-      }
+      if (await rlCool()) return { txt: RLTXT, status: 200, ok: false }; // afkoelen: niet opnieuw tegen de limiet aan lopen
+      up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
+      txt = await up.text(); rlNote(up, txt);
+      { const rlx = /rateLimit|Too many requests/i.test(txt); upc("px" + path.split("?")[0], rlx); if (rlx) rlSet(ctx); } // geen directe herhaling meer
       const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
       if (up.ok && !bad) {
         // Eén wedstrijd (/fixtures?id=) die al 3+ uur afgelopen is: markeren, dan geldt het antwoord 6 uur als vers (zoals _f=1)
