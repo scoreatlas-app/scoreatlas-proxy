@@ -171,7 +171,7 @@ async function ffAgg(env, st) {
   await ffKv(env, "res", { u: Date.now(), S: st.S, m: st.done.length, n: out.length, pl: out.filter(x => x.p !== "G").slice(0, 100), gk: out.filter(x => x.p === "G").slice(0, 40) });
 }
 async function ffStep(env) {
-  if (!env.CHAT || !env.API_KEY) return;
+  if (!env.CHAT || !env.API_KEY || !bgOk()) return;
   const mi = new Date().getUTCMinutes(); if (mi % 3 !== 2 || mi % 20 < 3) return; // niet tegelijk met prewarm/trainers
   const d = new Date(), y = d.getUTCFullYear(), S = d.getUTCMonth() >= 6 ? y : y - 1;
   let st = (await ffKv(env, "st2")) || { S, done: [], list: [], lt: 0 };
@@ -181,7 +181,7 @@ async function ffStep(env) {
       const r = await apiJ("/fixtures?league=" + FFL + "&season=" + S + "&status=FT-AET-PEN", env);
       st.list = r.map(f => f.fixture && f.fixture.id).filter(Boolean).sort((a, b) => a - b); st.lt = Date.now();
     } else {
-      const dn = new Set(st.done), todo = st.list.filter(id => !dn.has(id)).slice(0, 3);
+      const dn = new Set(st.done), todo = st.list.filter(id => !dn.has(id)).slice(0, 2);
       if (!todo.length) return;
       for (const id of todo) { const r = await apiJ("/fixtures?id=" + id, env); if (!r[0]) continue; await ffKv(env, "x" + id, ffMatch(r[0])); st.done.push(id); }
       await ffAgg(env, st);
@@ -277,9 +277,13 @@ async function prewarm(env, withTeams) {
 
 // ---- Scheidsrechters: elke 30 min wordt 1 competitie verwerkt en bewaard (Durable Object "__refs") ----
 const RL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103,119,253,307,262,136,79,62,141,1,4,5,13,11,45];
+// API-Football minuutlimiet: laatst geziene stand (per isolate). Achtergrondtaken wijken als de bezoekers de ruimte nodig hebben.
+const RLS = { rem: -1, lim: -1, t: 0, hit: 0 };
+function rlNote(r, txt) { try { const a = +r.headers.get("x-ratelimit-remaining"), b = +r.headers.get("x-ratelimit-limit"); if (isFinite(a) && r.headers.get("x-ratelimit-remaining") != null) { RLS.rem = a; RLS.lim = isFinite(b) ? b : RLS.lim; RLS.t = Date.now(); } if (txt && /rateLimit|Too many requests/i.test(txt)) RLS.hit = Date.now(); } catch (e) {} }
+const bgOk = () => Date.now() - RLS.hit > 90000 && !(Date.now() - RLS.t < 60000 && RLS.rem >= 0 && RLS.rem < Math.max(8, RLS.lim * 0.5));
 async function apiJ(path, env) {
   const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
-  const j = await r.json();
+  const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : "");
   if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status + " " + JSON.stringify(j.errors || "").slice(0, 120));
   return j.response || [];
 }
@@ -309,6 +313,7 @@ async function coTeam(env, tid) {
     for (let y = ye; y >= ys && calls < COCALLS; y--) {
       calls++; let L = []; try { L = await coFx(env, k.id, y); } catch (e) { err++; if (calls >= COCALLS) break; continue; }
       await new Promise(r => setTimeout(r, 350)); // rustig aan: de site deelt de API-limiet per minuut
+      if (!bgOk()) { err++; break; }
       for (const f of L) if (f[1] >= k.s && f[1] <= k.e && !seen.has(f[0])) { seen.add(f[0]); part.push(f); }
       if (M.length + part.length >= 100 && y < ye) break;
     }
@@ -321,7 +326,7 @@ async function coTeam(env, tid) {
   return { v: COV, c: best.name || "", cid: best.id, ph: best.photo || "", nat: best.nationality || "", st: bs, n50: a50.n, p50: a50.p, n100: a100.n, p100: a100.p, nc: ac.n, pc: ac.p, w: m50.filter(x => x.p === 3).length, d: m50.filter(x => x.p === 1).length, l: m50.filter(x => x.p === 0).length };
 }
 async function coachStep(env) {
-  if (!env.CHAT || !env.API_KEY) return;
+  if (!env.CHAT || !env.API_KEY || !bgOk()) return;
   const mi = new Date().getUTCMinutes();
   if (mi % 3 !== 1 || mi % 20 < 3) return; // niet tegelijk met prewarm; ca. 20 clubs per uur
   const st = env.CHAT.get(env.CHAT.idFromName("__coach")), all = await (await st.fetch("https://chat/co-all")).json(), by = {};
@@ -549,7 +554,7 @@ export default {
       const H = { ...cors, "content-type": "application/json; charset=utf-8" };
       if (!env.CHAT) return new Response("{}", { headers: H });
       let d = null; try { d = await ffKv(env, "res"); } catch (e) {}
-      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} return new Response(JSON.stringify({ st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e, em: st.em }, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
+      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} return new Response(JSON.stringify({ st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e, em: st.em }, rl: RLS, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
       return new Response(JSON.stringify(d || { err: "wait" }), { headers: { ...H, "Cache-Control": "public, max-age=" + (d ? 600 : 60) } });
     }
     if (u.pathname === "/hl") {
@@ -700,7 +705,7 @@ export default {
       let up, txt;
       for (let i = 0; i < tries; i++) {
         up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
-        txt = await up.text();
+        txt = await up.text(); rlNote(up, txt);
         if (!/rateLimit|Too many requests/i.test(txt)) break;
         if (i < tries - 1) await new Promise(r => setTimeout(r, 700 * (i + 1)));
       }
@@ -726,7 +731,8 @@ export default {
     if (res && age <= maxStale) {
       if (age > TF) ctx.waitUntil(fetchFresh(2)); // verouderd: direct tonen, op achtergrond verversen
     } else {
-      res = (await fetchFresh(3)).r;
+      const fr = await fetchFresh(3);
+      res = !fr.ok && res ? res : fr.r; // mislukt (bv. minuutlimiet) maar er is een ouder antwoord: dat tonen
     }
     const out = new Response(res.body, res);
     // Definitief afgelopen (x-fin, 3+ uur na aftrap): browser mag het 1 uur bewaren = geen nieuw verzoek bij terugkeren. Al het andere (live) blijft no-store.
@@ -1241,6 +1247,7 @@ async function scoutStep(env) {
   // niet tegelijk met prewarm (min 0/20/40) en niet in de eerste seconden van de minuut: anders "rateLimit"
   if (new Date().getUTCMinutes() % 20 < 3) return;
   await new Promise(r => setTimeout(r, 25000));
+  if (!bgOk()) return; // bezoekers eerst
   const st = env.CHAT.get(env.CHAT.idFromName("__scout"));
   let pg = await (await st.fetch("https://chat/sc-pg")).json();
   if (!pg) {
@@ -1254,7 +1261,7 @@ async function scoutStep(env) {
   let done = false;
   for (let n = 0; n < 4; n++) {
     if (n) await new Promise(r => setTimeout(r, 1500));
-    let j; try { for (let t = 0; t < 2; t++) { const r = await fetch(UP + "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); if (!/rateLimit/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(r => setTimeout(r, 4000)); } } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
+    let j; try { for (let t = 0; t < 2; t++) { const r = await fetch(UP + "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); if (!/rateLimit/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(r => setTimeout(r, 4000)); } } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
     if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) { const es = JSON.stringify(j && j.errors || ""); pg.err = "api p" + pg.p + ": " + es.slice(0, 160); if (/rate|limit|request/i.test(es)) break; pg.f++; done = true; break; }
     pg.tot = Math.min((j.paging && j.paging.total) || 1, 40);
     pg.seen += (j.response || []).length;
