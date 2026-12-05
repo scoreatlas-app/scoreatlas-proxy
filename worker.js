@@ -116,42 +116,79 @@ async function hlAvail(v, cc) {
 
 
 
-// ---- TFF Fantezi Lig: resmi oyuncupuanen (alleen lezen, met het account in de secrets TFF_EMAIL / TFF_PASS) ----
-const ffEnv = (env, re) => { for (const k of Object.keys(env)) if (re.test(k) && typeof env[k] === "string") return env[k]; return ""; }; // TFF_EMAIL / TFF_MAIL / TFF_PASS / TFF_PASSWORD
-async function ffLogin(env, pw) {
-  const r = await fetch("https://tfffantezilig.com/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "accept": "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" }, body: JSON.stringify({ email: String(ffEnv(env, /^TFF_(E|M)/) || "").trim(), password: pw == null ? String(ffEnv(env, /^TFF_P/) || "") : pw }) });
-  if (r.status === 401 && pw == null) { const p0 = String(ffEnv(env, /^TFF_P/) || ""), p1 = p0.trim(); if (p1 !== p0) return ffLogin(env, p1); } // spatie/enter achter het wachtwoord
-  if (!r.ok) { let m = ""; try { m = (await r.text()).slice(0, 120); } catch (e) {} throw new Error("login " + r.status + " " + m); }
-  const sc = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.get("set-cookie") || "").split(/,(?=\s*[\w.-]+=)/);
-  return sc.map(c => c.split(";")[0].trim()).filter(Boolean).join("; ");
+// ---- ScoreAtlas Fantezi puanı: eigen fantasy-punten uit API-Football-seizoensstatistieken (Süper Lig) ----
+// Cron: 2 API-verzoeken per stap; ca. elke 6 uur een volledige ronde (≈ 20 + 35 verzoeken).
+const FFL = 203;
+// Puanlar (TFF Fantezi Lig-tabel): 1-59 dk 1, 60+ dk 2; gol K10 D6 O5 F4; asist 3; gol yememe (60+ dk) K/D 4, O 1;
+// her 3 kurtarış +1; K/D her 2 yenilen gol -1; penaltı kurtarma +5, kaçırma -2; sarı -1, kırmızı -3; kendi kalesine -2; bonus 3/2/1 (maç reytingi).
+// Per wedstrijd berekend uit /fixtures?id= (spelersstats + gebeurtenissen); cron verwerkt 3 nieuwe wedstrijden per stap.
+const ffDO = env => env.CHAT.get(env.CHAT.idFromName("__coach"));
+async function ffKv(env, k, v) { const st = ffDO(env); if (v === undefined) return (await st.fetch("https://chat/ff-get?k=" + encodeURIComponent(k))).json(); await st.fetch("https://chat/ff-put", { method: "POST", body: JSON.stringify({ k, v }) }); }
+function ffMatch(fx) {
+  const n = v => +v || 0, ev = fx.events || [], T = (fx.players || []).map(t => t.team && t.team.id);
+  const mt = Math.max(90, ...ev.map(e => n(e.time && e.time.elapsed) + n(e.time && e.time.extra)));
+  // doelpunten: [minuut, team dat scoorde]; eigen doelpunt: twee lezingen proberen, die met de eindstand klopt wint
+  const GL = ev.filter(e => e.type === "Goal" && e.detail !== "Missed Penalty").map(e => ({ t: n(e.time && e.time.elapsed) + n(e.time && e.time.extra) / 100, tm: e.team && e.team.id, og: e.detail === "Own Goal" }));
+  const fin = { [fx.teams && fx.teams.home && fx.teams.home.id]: n(fx.goals && fx.goals.home), [fx.teams && fx.teams.away && fx.teams.away.id]: n(fx.goals && fx.goals.away) };
+  const other = id => T.find(x => x !== id);
+  const tryR = flip => GL.map(g => ({ t: g.t, sc: g.og && flip ? other(g.tm) : g.tm }));
+  let G = tryR(true); const ok = L => T.every(id => L.filter(g => g.sc === id).length === fin[id]);
+  if (!ok(G)) { const G2 = tryR(false); G = ok(G2) ? G2 : null; }
+  // in/uit-minuut per speler uit wissels (player = eruit, assist = erin)
+  const on = {}, off = {};
+  for (const e of ev) if (e.type === "subst") { const t = n(e.time && e.time.elapsed); if (e.player && e.player.id) off[e.player.id] = t; if (e.assist && e.assist.id) on[e.assist.id] = t; }
+  for (const e of ev) if (e.type === "Card" && /Red/.test(e.detail || "") && e.player && e.player.id) off[e.player.id] = Math.min(off[e.player.id] || 999, n(e.time && e.time.elapsed));
+  const og = {}; for (const e of ev) if (e.type === "Goal" && e.detail === "Own Goal" && e.player && e.player.id) og[e.player.id] = (og[e.player.id] || 0) + 1;
+  const rows = [];
+  for (const tb of fx.players || []) {
+    const tid = tb.team && tb.team.id, opp = other(tid);
+    for (const pp of tb.players || []) {
+      const P = pp.player || {}, z = (pp.statistics || [])[0] || {}, gm = z.games || {}, go = z.goals || {}, ca = z.cards || {}, pe = z.penalty || {};
+      const mi = n(gm.minutes); if (!mi) continue;
+      const pos = gm.position || "M", st = gm.substitute ? (on[P.id] != null ? on[P.id] : mt - mi) : 0, en = off[P.id] != null ? off[P.id] : mt;
+      const gc = pos === "G" && go.conceded != null ? n(go.conceded) : G ? G.filter(g => g.sc === opp && g.t > st && g.t <= en + 0.99).length : n(fin[opp]);
+      const r = { id: P.id, n: P.name || "", ph: P.photo || "", tid, tn: tb.team.name || "", tl: tb.team.logo || "", p: pos, mi, g: n(go.total), a: n(go.assists), sv: n(go.saves), gc, ps: n(pe.saved), pm: n(pe.missed), y: n(ca.yellow), rc: n(ca.red), og: og[P.id] || 0, rt: parseFloat(gm.rating) || 0 };
+      r.cs = mi >= 60 && gc === 0 ? 1 : 0;
+      r.pt = (mi >= 60 ? 2 : 1) + r.g * ({ G: 10, D: 6, M: 5, F: 4 }[pos] || 4) + r.a * 3 + r.cs * ({ G: 4, D: 4, M: 1 }[pos] || 0)
+        + Math.floor(r.sv / 3) + (pos === "G" || pos === "D" ? -Math.floor(gc / 2) : 0) + r.ps * 5 - r.pm * 2 + (r.rc ? -3 : r.y ? -1 : 0) - r.og * 2;
+      rows.push(r);
+    }
+  }
+  rows.slice().sort((a, b) => b.rt - a.rt).slice(0, 3).forEach((r, i) => { if (r.rt) { r.b = 3 - i; r.pt += r.b; } });
+  return rows.map(r => [r.id, r.n, r.ph, r.tid, r.tn, r.tl, r.p, r.mi, r.g, r.a, r.sv, r.cs, r.b || 0, r.pt]);
 }
-async function ffGet(ck, path) {
-  const r = await fetch("https://tfffantezilig.com/api/backend/" + path, { headers: { cookie: ck, accept: "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" } });
-  if (!r.ok) throw new Error(path.split("?")[0] + " " + r.status);
-  const b = await r.json(); return b && b.data !== undefined ? b.data : b;
+async function ffAgg(env, st) {
+  const A = {};
+  for (const fid of st.done) {
+    const L = await ffKv(env, "x" + fid); if (!Array.isArray(L)) continue;
+    for (const [id, n, ph, tid, tn, tl, p, mi, g, a, sv, cs, b, pt] of L) {
+      const o = A[id] || (A[id] = { n, ph, c: tn, lg: tl, P: {}, t: 0, ap: 0, mi: 0, g: 0, a: 0, sv: 0, cs: 0, bn: 0, lt: 0 });
+      if (fid >= o.lt) { o.c = tn; o.lg = tl; o.ph = ph || o.ph; o.lt = fid; }
+      o.P[p] = (o.P[p] || 0) + 1; o.t += pt; o.ap++; o.mi += mi; o.g += g; o.a += a; o.sv += sv; o.cs += cs; o.bn += b;
+    }
+  }
+  const out = Object.values(A).map(o => { const p = Object.keys(o.P).sort((x, y) => o.P[y] - o.P[x])[0]; const { P, lt, ...r } = o; return { ...r, p }; }).sort((a, b) => b.t - a.t || a.mi - b.mi);
+  await ffKv(env, "res", { u: Date.now(), S: st.S, m: st.done.length, n: out.length, pl: out.filter(x => x.p !== "G").slice(0, 100), gk: out.filter(x => x.p === "G").slice(0, 40) });
 }
-const ffArr = d => Array.isArray(d) ? d : d && typeof d === "object" ? (Object.values(d).find(Array.isArray) || []) : [];
-const ffPick = (o, ks) => { for (const k of ks) { const v = k.split(".").reduce((a, b) => a == null ? a : a[b], o); if (v != null && v !== "") return v; } return null; };
-async function ffData(env) {
-  const ck = await ffLogin(env);
-  const [P, C] = await Promise.all([ffGet(ck, "projection/stats/player-stats?league-id=1"), ffGet(ck, "projection/stats/club-stats?league-id=1").catch(() => null)]);
-  const cl = {}; for (const c of ffArr(C)) { const id = ffPick(c, ["id", "clubId", "club.id"]), n = ffPick(c, ["name", "clubName", "shortName", "club.name"]); if (id != null && n) cl[id] = n; }
-  const L = ffArr(P), keys = L[0] ? Object.keys(L[0]) : [];
-  const out = L.map(o => {
-    let n = ffPick(o, ["displayName", "webName", "knownName", "shortName", "name", "playerName", "player.name"]);
-    if (!n) { const f = ffPick(o, ["firstName", "player.firstName"]) || "", l = ffPick(o, ["lastName", "player.lastName"]) || ""; n = (f + " " + l).trim(); }
-    const cid = ffPick(o, ["clubId", "club.id", "teamId"]);
-    const pos = String(ffPick(o, ["position", "positionName", "positionCode", "positionShort", "elementType", "positionId", "player.position"]) || "");
-    const num = x => { const v = parseFloat(x); return isFinite(v) ? v : null; };
-    return { n: String(n || ""), c: String(ffPick(o, ["clubName", "club.name", "teamName", "clubShortName"]) || cl[cid] || ""), p: pos,
-      gk: /^(1|gk|kl|g|kaleci|goalkeeper|goalkeepers|kal)$/i.test(pos) || /kaleci|goalkeeper/i.test(pos),
-      t: num(ffPick(o, ["totalPoints", "points", "total", "seasonPoints", "score"])) || 0, r: num(ffPick(o, ["roundPoints", "gameweekPoints", "lastRoundPoints", "eventPoints"])),
-      $: num(ffPick(o, ["cost", "price", "value"])), f: num(ffPick(o, ["form"])), o: num(ffPick(o, ["ownership", "selectedBy", "selectedByPercent", "ownershipPercent", "selectionRate"])),
-      ph: String(ffPick(o, ["image", "imageUrl", "photo", "photoUrl", "picture", "player.image"]) || "") };
-  }).filter(x => x.n).sort((a, b) => b.t - a.t);
-  return { u: Date.now(), n: out.length, keys, pl: out.filter(x => !x.gk).slice(0, 100), gk: out.filter(x => x.gk).slice(0, 40) };
+async function ffStep(env) {
+  if (!env.CHAT || !env.API_KEY) return;
+  const mi = new Date().getUTCMinutes(); if (mi % 3 !== 2 || mi % 20 < 3) return; // niet tegelijk met prewarm/trainers
+  const d = new Date(), y = d.getUTCFullYear(), S = d.getUTCMonth() >= 6 ? y : y - 1;
+  let st = (await ffKv(env, "st2")) || { S, done: [], list: [], lt: 0 };
+  if (st.S !== S) st = { S, done: [], list: [], lt: 0 };
+  try {
+    if (Date.now() - st.lt > 2 * 36e5) { // lijst afgelopen wedstrijden verversen
+      const r = await apiJ("/fixtures?league=" + FFL + "&season=" + S + "&status=FT-AET-PEN", env);
+      st.list = r.map(f => f.fixture && f.fixture.id).filter(Boolean).sort((a, b) => a - b); st.lt = Date.now();
+    } else {
+      const dn = new Set(st.done), todo = st.list.filter(id => !dn.has(id)).slice(0, 3);
+      if (!todo.length) return;
+      for (const id of todo) { const r = await apiJ("/fixtures?id=" + id, env); if (!r[0]) continue; await ffKv(env, "x" + id, ffMatch(r[0])); st.done.push(id); }
+      await ffAgg(env, st);
+    }
+  } catch (e) { st.e = (st.e || 0) + 1; }
+  await ffKv(env, "st2", st);
 }
-
 // ---- ScoreAtlas Haftanın 11'i: beste spelers van een speelronde op basis van API-Football-cijfers ----
 async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
@@ -340,7 +377,7 @@ async function refJob(env, k) {
 
 export default {
   async scheduled(ev, env, ctx) {
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -508,15 +545,12 @@ export default {
       return new Response(JSON.stringify({ d, cc, tot, o: o0, n: out.length, met: out.filter(x => x.ok).length, L: out }), { headers: H });
     }
     if (u.pathname === "/fantezi") {
-      // TFF Fantezi Lig puan sıralaması (resmi puanlar; 30 dk önbellek)
+      // ScoreAtlas Fantezi puanı (eigen berekening uit API-Football; cron vult elke ~6 uur)
       const H = { ...cors, "content-type": "application/json; charset=utf-8" };
-      if (!ffEnv(env, /^TFF_(E|M)/) || !ffEnv(env, /^TFF_P/)) return new Response(JSON.stringify({ err: "nokey" }), { headers: H });
-      const k = new Request("https://ff.cache.scoreatlas/v1"), hit = await caches.default.match(k);
-      let d = null; if (hit && !u.searchParams.get("dg")) { try { d = await hit.json(); } catch (e) {} }
-      if (!d) { try { d = await ffData(env); } catch (e) { const em = String(ffEnv(env, /^TFF_(E|M)/) || ""), pw = String(ffEnv(env, /^TFF_P/) || ""); return new Response(JSON.stringify({ err: String(e && e.message || e).slice(0, 200), ...(u.searchParams.get("dg") ? { ek: Object.keys(env).filter(k => /^TFF/.test(k)), el: em.length, at: em.includes("@"), ews: /^\s|\s$/.test(em), pl: pw.length, pws: /^\s|\s$/.test(pw) } : {}) }), { headers: H }); } if (d.n) ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=1800" } }))); }
-      if (u.searchParams.get("dg")) return new Response(JSON.stringify({ n: d.n, keys: d.keys, a: d.pl.slice(0, 3), g: d.gk.slice(0, 2) }), { headers: H });
-      const { keys, ...pub } = d;
-      return new Response(JSON.stringify(pub), { headers: { ...H, "Cache-Control": "public, max-age=600" } });
+      if (!env.CHAT) return new Response("{}", { headers: H });
+      let d = null; try { d = await ffKv(env, "res"); } catch (e) {}
+      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} return new Response(JSON.stringify({ st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e }, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
+      return new Response(JSON.stringify(d || { err: "wait" }), { headers: { ...H, "Cache-Control": "public, max-age=" + (d ? 600 : 60) } });
     }
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
@@ -725,6 +759,8 @@ export class Chat {
     if (u.pathname === "/sc-all") { const m = await this.s.storage.list({ prefix: "s:" }); const all = []; for (const v of m.values()) (v.rows || []).forEach(x => all.push(x)); all.sort((a, b) => b.sc - a.sc); return J({ t: Math.max(0, ...[...m.values()].map(v => v.t || 0)), n: m.size, rows: all.slice(0, 100), dg: [...m.values()].map(v => ({ id: v.id, c: (v.rows || []).length, e: v.err || "" })), pg: await this.s.storage.get("pg").then(p => p ? { id: p.id, p: p.p, tot: p.tot, seen: p.seen, rows: p.rows.length, err: p.err, smp: p.smp } : null) }); }
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/co-put") { const b = JSON.parse(await req.text()); await this.s.storage.put("c:" + b.id, b); return J({ ok: 1 }); }
+    if (u.pathname === "/ff-put") { const b = JSON.parse(await req.text()); await this.s.storage.put("f:" + b.k, b.v); return J({ ok: 1 }); }
+    if (u.pathname === "/ff-get") { return J((await this.s.storage.get("f:" + u.searchParams.get("k"))) ?? null); }
     if (u.pathname === "/co-all") { const m = await this.s.storage.list({ prefix: "c:" }); return J([...m.values()]); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
     let list = (await this.s.storage.get("m")) || [];
