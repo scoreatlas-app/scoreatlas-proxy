@@ -116,6 +116,40 @@ async function hlAvail(v, cc) {
 
 
 
+// ---- TFF Fantezi Lig: resmi oyuncupuanen (alleen lezen, met het account in de secrets TFF_EMAIL / TFF_PASS) ----
+async function ffLogin(env) {
+  const r = await fetch("https://tfffantezilig.com/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "accept": "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" }, body: JSON.stringify({ email: String(env.TFF_EMAIL || "").trim(), password: String(env.TFF_PASS || "") }) });
+  if (!r.ok) throw new Error("login " + r.status);
+  const sc = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.get("set-cookie") || "").split(/,(?=\s*[\w.-]+=)/);
+  return sc.map(c => c.split(";")[0].trim()).filter(Boolean).join("; ");
+}
+async function ffGet(ck, path) {
+  const r = await fetch("https://tfffantezilig.com/api/backend/" + path, { headers: { cookie: ck, accept: "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" } });
+  if (!r.ok) throw new Error(path.split("?")[0] + " " + r.status);
+  const b = await r.json(); return b && b.data !== undefined ? b.data : b;
+}
+const ffArr = d => Array.isArray(d) ? d : d && typeof d === "object" ? (Object.values(d).find(Array.isArray) || []) : [];
+const ffPick = (o, ks) => { for (const k of ks) { const v = k.split(".").reduce((a, b) => a == null ? a : a[b], o); if (v != null && v !== "") return v; } return null; };
+async function ffData(env) {
+  const ck = await ffLogin(env);
+  const [P, C] = await Promise.all([ffGet(ck, "projection/stats/player-stats?league-id=1"), ffGet(ck, "projection/stats/club-stats?league-id=1").catch(() => null)]);
+  const cl = {}; for (const c of ffArr(C)) { const id = ffPick(c, ["id", "clubId", "club.id"]), n = ffPick(c, ["name", "clubName", "shortName", "club.name"]); if (id != null && n) cl[id] = n; }
+  const L = ffArr(P), keys = L[0] ? Object.keys(L[0]) : [];
+  const out = L.map(o => {
+    let n = ffPick(o, ["displayName", "webName", "knownName", "shortName", "name", "playerName", "player.name"]);
+    if (!n) { const f = ffPick(o, ["firstName", "player.firstName"]) || "", l = ffPick(o, ["lastName", "player.lastName"]) || ""; n = (f + " " + l).trim(); }
+    const cid = ffPick(o, ["clubId", "club.id", "teamId"]);
+    const pos = String(ffPick(o, ["position", "positionName", "positionCode", "positionShort", "elementType", "positionId", "player.position"]) || "");
+    const num = x => { const v = parseFloat(x); return isFinite(v) ? v : null; };
+    return { n: String(n || ""), c: String(ffPick(o, ["clubName", "club.name", "teamName", "clubShortName"]) || cl[cid] || ""), p: pos,
+      gk: /^(1|gk|kl|g|kaleci|goalkeeper|goalkeepers|kal)$/i.test(pos) || /kaleci|goalkeeper/i.test(pos),
+      t: num(ffPick(o, ["totalPoints", "points", "total", "seasonPoints", "score"])) || 0, r: num(ffPick(o, ["roundPoints", "gameweekPoints", "lastRoundPoints", "eventPoints"])),
+      $: num(ffPick(o, ["cost", "price", "value"])), f: num(ffPick(o, ["form"])), o: num(ffPick(o, ["ownership", "selectedBy", "selectedByPercent", "ownershipPercent", "selectionRate"])),
+      ph: String(ffPick(o, ["image", "imageUrl", "photo", "photoUrl", "picture", "player.image"]) || "") };
+  }).filter(x => x.n).sort((a, b) => b.t - a.t);
+  return { u: Date.now(), n: out.length, keys, pl: out.filter(x => !x.gk).slice(0, 100), gk: out.filter(x => x.gk).slice(0, 40) };
+}
+
 // ---- ScoreAtlas Haftanın 11'i: beste spelers van een speelronde op basis van API-Football-cijfers ----
 async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
@@ -470,6 +504,17 @@ export default {
       await Promise.all([W(), W()]);
       out.sort((p, q) => p.lg.localeCompare(q.lg));
       return new Response(JSON.stringify({ d, cc, tot, o: o0, n: out.length, met: out.filter(x => x.ok).length, L: out }), { headers: H });
+    }
+    if (u.pathname === "/fantezi") {
+      // TFF Fantezi Lig puan sıralaması (resmi puanlar; 30 dk önbellek)
+      const H = { ...cors, "content-type": "application/json; charset=utf-8" };
+      if (!env.TFF_EMAIL || !env.TFF_PASS) return new Response(JSON.stringify({ err: "nokey" }), { headers: H });
+      const k = new Request("https://ff.cache.scoreatlas/v1"), hit = await caches.default.match(k);
+      let d = null; if (hit && !u.searchParams.get("dg")) { try { d = await hit.json(); } catch (e) {} }
+      if (!d) { try { d = await ffData(env); } catch (e) { return new Response(JSON.stringify({ err: String(e && e.message || e).slice(0, 80) }), { headers: H }); } if (d.n) ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=1800" } }))); }
+      if (u.searchParams.get("dg")) return new Response(JSON.stringify({ n: d.n, keys: d.keys, a: d.pl.slice(0, 3), g: d.gk.slice(0, 2) }), { headers: H });
+      const { keys, ...pub } = d;
+      return new Response(JSON.stringify(pub), { headers: { ...H, "Cache-Control": "public, max-age=600" } });
     }
     if (u.pathname === "/hl") {
       // Maç özeti: resmi YouTube-video bij een afgelopen wedstrijd (alleen embedden)
