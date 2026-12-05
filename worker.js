@@ -193,7 +193,8 @@ async function ffStep(env) {
 async function capi(env, path, ttl) {
   const k = new Request("https://capi.scoreatlas" + path), h = await caches.default.match(k);
   if (h) { try { return await h.json(); } catch (e) {} }
-  const r = await apiJ(path, env);
+  let r, i = 0;
+  for (;;) { try { r = await apiJ(path, env); break; } catch (e) { if (++i > 3 || !/rateLimit|Too many/i.test(String(e && e.message))) throw e; await new Promise(z => setTimeout(z, 4000 * i)); } } // minuutlimiet: rustig opnieuw
   await caches.default.put(k, new Response(JSON.stringify(r), { headers: { "Cache-Control": "public, max-age=" + ttl } }));
   return r;
 }
@@ -214,8 +215,8 @@ async function coachH2H(env, h, a, ch, ca) {
     const k = x.id + "-" + y.id; if (!P.has(k)) P.set(k, { ta: x.id, tb: y.id, w: [], last: 0 }); const o = P.get(k); o.w.push([s, e]); o.last = Math.max(o.last, e);
   }
   const prs = [...P.values()].sort((p, q) => q.last - p.last).slice(0, 14), M = [], seen = new Set();
-  for (let i = 0; i < prs.length; i += 4) {
-    const R = await Promise.all(prs.slice(i, i + 4).map(p => capi(env, "/fixtures/headtohead?h2h=" + p.ta + "-" + p.tb, 21600).then(L => ({ p, L })).catch(() => ({ p, L: [] }))));
+  for (let i = 0; i < prs.length; i += 2) {
+    const R = await Promise.all(prs.slice(i, i + 2).map(p => capi(env, "/fixtures/headtohead?h2h=" + p.ta + "-" + p.tb, 21600).then(L => ({ p, L }))));
     for (const { p, L } of R) for (const f of L) {
       const fx = f.fixture || {}, st = fx.status && fx.status.short, t = (fx.timestamp || 0) * 1000;
       if (!/^(FT|AET|PEN)$/.test(st) || seen.has(fx.id) || !p.w.some(([s, e]) => t >= s && t < e)) continue;
@@ -603,7 +604,8 @@ export default {
       const H = { ...cors, "content-type": "application/json; charset=utf-8" };
       if (!env.CHAT) return new Response("{}", { headers: H });
       let d = null; try { d = await ffKv(env, "res"); } catch (e) {}
-      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} return new Response(JSON.stringify({ st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e, em: st.em }, rl: RLS, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
+      if (u.searchParams.get("dg")) { let st = null; try { st = await ffKv(env, "st2"); } catch (e) {} let sub = null; if (u.searchParams.get("dg") === "sub") { try { const z = await apiJ("/status", env); const o = Array.isArray(z) ? z[0] : z; sub = { plan: o && o.subscription && o.subscription.plan, req: o && o.requests }; } catch (e) { sub = String(e.message).slice(0, 120); } }
+        return new Response(JSON.stringify({ sub, st: st && { S: st.S, list: st.list.length, done: st.done.length, e: st.e, em: st.em }, rl: RLS, m: d && d.m, n: d && d.n, top: d && d.pl.slice(0, 3), gk: d && d.gk.slice(0, 2) }), { headers: H }); }
       return new Response(JSON.stringify(d || { err: "wait" }), { headers: { ...H, "Cache-Control": "public, max-age=" + (d ? 600 : 60) } });
     }
     if (u.pathname === "/hl") {
