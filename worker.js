@@ -118,9 +118,10 @@ async function hlAvail(v, cc) {
 
 // ---- TFF Fantezi Lig: resmi oyuncupuanen (alleen lezen, met het account in de secrets TFF_EMAIL / TFF_PASS) ----
 const ffEnv = (env, re) => { for (const k of Object.keys(env)) if (re.test(k) && typeof env[k] === "string") return env[k]; return ""; }; // TFF_EMAIL / TFF_MAIL / TFF_PASS / TFF_PASSWORD
-async function ffLogin(env) {
-  const r = await fetch("https://tfffantezilig.com/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "accept": "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" }, body: JSON.stringify({ email: String(ffEnv(env, /^TFF_(E|M)/) || "").trim(), password: String(ffEnv(env, /^TFF_P/) || "") }) });
-  if (!r.ok) throw new Error("login " + r.status);
+async function ffLogin(env, pw) {
+  const r = await fetch("https://tfffantezilig.com/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "accept": "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" }, body: JSON.stringify({ email: String(ffEnv(env, /^TFF_(E|M)/) || "").trim(), password: pw == null ? String(ffEnv(env, /^TFF_P/) || "") : pw }) });
+  if (r.status === 401 && pw == null) { const p0 = String(ffEnv(env, /^TFF_P/) || ""), p1 = p0.trim(); if (p1 !== p0) return ffLogin(env, p1); } // spatie/enter achter het wachtwoord
+  if (!r.ok) { let m = ""; try { m = (await r.text()).slice(0, 120); } catch (e) {} throw new Error("login " + r.status + " " + m); }
   const sc = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.get("set-cookie") || "").split(/,(?=\s*[\w.-]+=)/);
   return sc.map(c => c.split(";")[0].trim()).filter(Boolean).join("; ");
 }
@@ -512,7 +513,7 @@ export default {
       if (!ffEnv(env, /^TFF_(E|M)/) || !ffEnv(env, /^TFF_P/)) return new Response(JSON.stringify({ err: "nokey" }), { headers: H });
       const k = new Request("https://ff.cache.scoreatlas/v1"), hit = await caches.default.match(k);
       let d = null; if (hit && !u.searchParams.get("dg")) { try { d = await hit.json(); } catch (e) {} }
-      if (!d) { try { d = await ffData(env); } catch (e) { return new Response(JSON.stringify({ err: String(e && e.message || e).slice(0, 80) }), { headers: H }); } if (d.n) ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=1800" } }))); }
+      if (!d) { try { d = await ffData(env); } catch (e) { const em = String(ffEnv(env, /^TFF_(E|M)/) || ""), pw = String(ffEnv(env, /^TFF_P/) || ""); return new Response(JSON.stringify({ err: String(e && e.message || e).slice(0, 200), ...(u.searchParams.get("dg") ? { ek: Object.keys(env).filter(k => /^TFF/.test(k)), el: em.length, at: em.includes("@"), ews: /^\s|\s$/.test(em), pl: pw.length, pws: /^\s|\s$/.test(pw) } : {}) }), { headers: H }); } if (d.n) ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=1800" } }))); }
       if (u.searchParams.get("dg")) return new Response(JSON.stringify({ n: d.n, keys: d.keys, a: d.pl.slice(0, 3), g: d.gk.slice(0, 2) }), { headers: H });
       const { keys, ...pub } = d;
       return new Response(JSON.stringify(pub), { headers: { ...H, "Cache-Control": "public, max-age=600" } });
