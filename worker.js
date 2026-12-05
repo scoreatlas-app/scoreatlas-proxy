@@ -117,8 +117,9 @@ async function hlAvail(v, cc) {
 
 
 // ---- TFF Fantezi Lig: resmi oyuncupuanen (alleen lezen, met het account in de secrets TFF_EMAIL / TFF_PASS) ----
+const ffEnv = (env, re) => { for (const k of Object.keys(env)) if (re.test(k) && typeof env[k] === "string") return env[k]; return ""; }; // TFF_EMAIL / TFF_MAIL / TFF_PASS / TFF_PASSWORD
 async function ffLogin(env) {
-  const r = await fetch("https://tfffantezilig.com/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "accept": "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" }, body: JSON.stringify({ email: String(env.TFF_EMAIL || "").trim(), password: String(env.TFF_PASS || "") }) });
+  const r = await fetch("https://tfffantezilig.com/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "accept": "application/json", "user-agent": "Mozilla/5.0 (ScoreAtlas)" }, body: JSON.stringify({ email: String(ffEnv(env, /^TFF_(E|M)/) || "").trim(), password: String(ffEnv(env, /^TFF_P/) || "") }) });
   if (!r.ok) throw new Error("login " + r.status);
   const sc = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.get("set-cookie") || "").split(/,(?=\s*[\w.-]+=)/);
   return sc.map(c => c.split(";")[0].trim()).filter(Boolean).join("; ");
@@ -508,7 +509,7 @@ export default {
     if (u.pathname === "/fantezi") {
       // TFF Fantezi Lig puan sıralaması (resmi puanlar; 30 dk önbellek)
       const H = { ...cors, "content-type": "application/json; charset=utf-8" };
-      if (!env.TFF_EMAIL || !env.TFF_PASS) return new Response(JSON.stringify({ err: "nokey" }), { headers: H });
+      if (!ffEnv(env, /^TFF_(E|M)/) || !ffEnv(env, /^TFF_P/)) return new Response(JSON.stringify({ err: "nokey" }), { headers: H });
       const k = new Request("https://ff.cache.scoreatlas/v1"), hit = await caches.default.match(k);
       let d = null; if (hit && !u.searchParams.get("dg")) { try { d = await hit.json(); } catch (e) {} }
       if (!d) { try { d = await ffData(env); } catch (e) { return new Response(JSON.stringify({ err: String(e && e.message || e).slice(0, 80) }), { headers: H }); } if (d.n) ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=1800" } }))); }
