@@ -319,11 +319,15 @@ async function prewarm(env, withTeams) {
 const RL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103,119,253,307,262,136,79,62,141,1,4,5,13,11,45];
 // API-Football minuutlimiet: laatst geziene stand (per isolate). Achtergrondtaken wijken als de bezoekers de ruimte nodig hebben.
 const RLS = { rem: -1, lim: -1, t: 0, hit: 0 };
+// Teller van verzoeken naar API-Football per bron (diagnose minuutlimiet). Per isolate verzameld, elke ~20 s opgeteld in DO "__cnt".
+let UCNT = {}, UFL = Date.now();
+const upc = (tag, rl) => { UCNT[tag] = (UCNT[tag] || 0) + 1; if (rl) UCNT["RL:" + tag] = (UCNT["RL:" + tag] || 0) + 1; };
+async function cntFlush(env) { if (!env.CHAT || !Object.keys(UCNT).length) return; const c = UCNT; UCNT = {}; UFL = Date.now(); try { await env.CHAT.get(env.CHAT.idFromName("__cnt")).fetch("https://chat/cnt-add", { method: "POST", body: JSON.stringify({ m: Math.floor(Date.now() / 60000), c }) }); } catch (e) {} }
 function rlNote(r, txt) { try { const a = +r.headers.get("x-ratelimit-remaining"), b = +r.headers.get("x-ratelimit-limit"); if (isFinite(a) && r.headers.get("x-ratelimit-remaining") != null) { RLS.rem = a; RLS.lim = isFinite(b) ? b : RLS.lim; RLS.t = Date.now(); } if (txt && /rateLimit|Too many requests/i.test(txt)) RLS.hit = Date.now(); } catch (e) {} }
 const bgOk = () => Date.now() - RLS.hit > 90000 && !(Date.now() - RLS.t < 60000 && RLS.rem >= 0 && RLS.rem < Math.max(8, RLS.lim * 0.5));
 async function apiJ(path, env) {
   const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
-  const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : "");
+  const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); upc("bg" + path.split("?")[0], /rateLimit|Too many/i.test(JSON.stringify(j.errors || "")));
   if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status + " " + JSON.stringify(j.errors || "").slice(0, 120));
   return j.response || [];
 }
@@ -422,6 +426,7 @@ async function refJob(env, k) {
 
 export default {
   async scheduled(ev, env, ctx) {
+    ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
@@ -439,10 +444,19 @@ export default {
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const u = new URL(req.url);
+    if (Date.now() - UFL > 20000) ctx.waitUntil(cntFlush(env));
     // _f=1: de site meldt dat de wedstrijd afgelopen is → antwoord 6 uur bewaren (verandert niet meer). Wordt niet naar API-Football gestuurd.
     const FIN = /[?&]_f=1(&|$)/.test(u.search);
     const path = FIN ? (u.pathname + u.search.replace(/([?&])_f=1(&|$)/, (m, a, b) => b ? a : "").replace(/[?&]$/, "")) : u.pathname + u.search;
     if (u.pathname === "/") return new Response("ScoreAtlas proxy OK", { headers: cors });
+    if (u.pathname === "/usage" && u.searchParams.get("rl")) {
+      // Diagnose: verzoeken per minuut per bron (laatste 15 min) + limietkoppen van API-Football
+      const H = { "content-type": "application/json", "Cache-Control": "no-store", ...cors };
+      let cnt = {}; try { cnt = await (await env.CHAT.get(env.CHAT.idFromName("__cnt")).fetch("https://chat/cnt-get")).json(); } catch (e) {}
+      const now = Math.floor(Date.now() / 60000), rows = Object.keys(cnt).filter(k => +k > now - 15).sort().map(k => ({ min: new Date(+k * 60000).toISOString().slice(11, 16), tot: Object.entries(cnt[k]).filter(([t]) => !t.startsWith("RL:")).reduce((a, [, n]) => a + n, 0), rl: Object.entries(cnt[k]).filter(([t]) => t.startsWith("RL:")).reduce((a, [, n]) => a + n, 0), top: Object.entries(cnt[k]).sort((a, b) => b[1] - a[1]).slice(0, 8) }));
+      let hd = null; try { const r = await fetch(UP + "/status", { headers: { "x-apisports-key": env.API_KEY } }); hd = { lim: r.headers.get("x-ratelimit-limit"), rem: r.headers.get("x-ratelimit-remaining"), dl: r.headers.get("x-ratelimit-requests-limit"), dr: r.headers.get("x-ratelimit-requests-remaining"), b: (await r.text()).slice(0, 160) }; } catch (e) {}
+      return new Response(JSON.stringify({ hd, rows }), { headers: H });
+    }
     if (u.pathname === "/usage") {
       // Toont hoeveel API-aanvragen vandaag gebruikt zijn. /status van API-Football telt zelf niet mee. 60 s in geheugen.
       const ck = new Request("https://usage.cache/v1"); let d = null;
@@ -756,7 +770,7 @@ export default {
       let up, txt;
       for (let i = 0; i < tries; i++) {
         up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
-        txt = await up.text(); rlNote(up, txt);
+        txt = await up.text(); rlNote(up, txt); upc("px" + path.split("?")[0], /rateLimit|Too many requests/i.test(txt));
         if (!/rateLimit|Too many requests/i.test(txt)) break;
         if (i < tries - 1) await new Promise(r => setTimeout(r, 700 * (i + 1)));
       }
@@ -816,6 +830,8 @@ export class Chat {
     if (u.pathname === "/sc-all") { const m = await this.s.storage.list({ prefix: "s:" }); const all = []; for (const v of m.values()) (v.rows || []).forEach(x => all.push(x)); all.sort((a, b) => b.sc - a.sc); return J({ t: Math.max(0, ...[...m.values()].map(v => v.t || 0)), n: m.size, rows: all.slice(0, 100), dg: [...m.values()].map(v => ({ id: v.id, c: (v.rows || []).length, e: v.err || "" })), pg: await this.s.storage.get("pg").then(p => p ? { id: p.id, p: p.p, tot: p.tot, seen: p.seen, rows: p.rows.length, err: p.err, smp: p.smp } : null) }); }
     if (u.pathname === "/rput") { const b = JSON.parse(await req.text()); await this.s.storage.put("r:" + b.id, b); return J({ ok: 1 }); }
     if (u.pathname === "/co-put") { const b = JSON.parse(await req.text()); await this.s.storage.put("c:" + b.id, b); return J({ ok: 1 }); }
+    if (u.pathname === "/cnt-add") { const b = JSON.parse(await req.text()), k = "n:" + b.m, o = (await this.s.storage.get(k)) || {}; for (const [t, n] of Object.entries(b.c)) o[t] = (o[t] || 0) + n; await this.s.storage.put(k, o); if (Math.random() < 0.05) { const L = await this.s.storage.list({ prefix: "n:" }); for (const kk of L.keys()) if (+kk.slice(2) < b.m - 60) await this.s.storage.delete(kk); } return J({ ok: 1 }); }
+    if (u.pathname === "/cnt-get") { const L = await this.s.storage.list({ prefix: "n:" }), out = {}; for (const [k, v] of L) out[k.slice(2)] = v; return J(out); }
     if (u.pathname === "/ff-put") { const b = JSON.parse(await req.text()); await this.s.storage.put("f:" + b.k, b.v); return J({ ok: 1 }); }
     if (u.pathname === "/ff-get") { return J((await this.s.storage.get("f:" + u.searchParams.get("k"))) ?? null); }
     if (u.pathname === "/co-all") { const m = await this.s.storage.list({ prefix: "c:" }); return J([...m.values()]); }
