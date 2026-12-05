@@ -454,7 +454,7 @@ export default {
       const H = { "content-type": "application/json", "Cache-Control": "no-store", ...cors };
       let cnt = {}; try { cnt = await (await env.CHAT.get(env.CHAT.idFromName("__cnt")).fetch("https://chat/cnt-get")).json(); } catch (e) {}
       const now = Math.floor(Date.now() / 60000), rows = Object.keys(cnt).filter(k => +k > now - 15).sort().map(k => ({ min: new Date(+k * 60000).toISOString().slice(11, 16), tot: Object.entries(cnt[k]).filter(([t]) => !t.startsWith("RL:")).reduce((a, [, n]) => a + n, 0), rl: Object.entries(cnt[k]).filter(([t]) => t.startsWith("RL:")).reduce((a, [, n]) => a + n, 0), top: Object.entries(cnt[k]).sort((a, b) => b[1] - a[1]).slice(0, 8) }));
-      let hd = null; try { const r = await fetch(UP + "/status", { headers: { "x-apisports-key": env.API_KEY } }); hd = { lim: r.headers.get("x-ratelimit-limit"), rem: r.headers.get("x-ratelimit-remaining"), dl: r.headers.get("x-ratelimit-requests-limit"), dr: r.headers.get("x-ratelimit-requests-remaining"), b: (await r.text()).slice(0, 160) }; } catch (e) {}
+      let hd = null; try { const r = await fetch(UP + "/timezone", { headers: { "x-apisports-key": env.API_KEY } }); hd = { all: [...r.headers.entries()].filter(([k]) => /rate|limit|remain/i.test(k)), lim: r.headers.get("x-ratelimit-limit"), rem: r.headers.get("x-ratelimit-remaining"), dl: r.headers.get("x-ratelimit-requests-limit"), dr: r.headers.get("x-ratelimit-requests-remaining"), b: (await r.text()).slice(0, 160) }; } catch (e) {}
       return new Response(JSON.stringify({ hd, rows }), { headers: H });
     }
     if (u.pathname === "/usage") {
