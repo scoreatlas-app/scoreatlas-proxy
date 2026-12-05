@@ -189,6 +189,45 @@ async function ffStep(env) {
   } catch (e) { st.e = (st.e || 0) + 1; st.em = String(e && (e.stack || e.message) || e).slice(0, 300); }
   await ffKv(env, "st2", st);
 }
+// ---- Trainer tegen trainer (zoals SofaScore): onderlinge resultaten van twee trainers over hun hele loopbaan ----
+async function capi(env, path, ttl) {
+  const k = new Request("https://capi.scoreatlas" + path), h = await caches.default.match(k);
+  if (h) { try { return await h.json(); } catch (e) {} }
+  const r = await apiJ(path, env);
+  await caches.default.put(k, new Response(JSON.stringify(r), { headers: { "Cache-Control": "public, max-age=" + ttl } }));
+  return r;
+}
+async function cvCoach(env, tid, cid) {
+  if (cid) { const L = await capi(env, "/coachs?id=" + cid, 86400); if (L[0]) return L[0]; }
+  const cs = await capi(env, "/coachs?team=" + tid, 43200); let best = null, bs = "";
+  for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) { best = c; bs = k.start || ""; }
+  if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
+  return best;
+}
+const cvCar = c => { const now = Date.now(); return (c.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start), e: k.end ? Date.parse(k.end) + 864e5 : now + 864e5 })).filter(k => !isNaN(k.s)); };
+async function coachH2H(env, h, a, ch, ca) {
+  const [A, B] = await Promise.all([cvCoach(env, h, ch), cvCoach(env, a, ca)]);
+  if (!A || !B || A.id === B.id) return { none: 1 };
+  const P = new Map(); // teampaar -> tijdvensters waarin A bij ta en B bij tb trainer was
+  for (const x of cvCar(A)) for (const y of cvCar(B)) {
+    if (x.id === y.id) continue; const s = Math.max(x.s, y.s), e = Math.min(x.e, y.e); if (s >= e) continue;
+    const k = x.id + "-" + y.id; if (!P.has(k)) P.set(k, { ta: x.id, tb: y.id, w: [], last: 0 }); const o = P.get(k); o.w.push([s, e]); o.last = Math.max(o.last, e);
+  }
+  const prs = [...P.values()].sort((p, q) => q.last - p.last).slice(0, 14), M = [], seen = new Set();
+  for (let i = 0; i < prs.length; i += 4) {
+    const R = await Promise.all(prs.slice(i, i + 4).map(p => capi(env, "/fixtures/headtohead?h2h=" + p.ta + "-" + p.tb, 21600).then(L => ({ p, L })).catch(() => ({ p, L: [] }))));
+    for (const { p, L } of R) for (const f of L) {
+      const fx = f.fixture || {}, st = fx.status && fx.status.short, t = (fx.timestamp || 0) * 1000;
+      if (!/^(FT|AET|PEN)$/.test(st) || seen.has(fx.id) || !p.w.some(([s, e]) => t >= s && t < e)) continue;
+      seen.add(fx.id); const hm = f.teams.home.id === p.ta, wA = hm ? f.teams.home.winner : f.teams.away.winner;
+      M.push({ id: fx.id, t, ht: f.teams.home.name, at: f.teams.away.name, hl: f.teams.home.logo, al: f.teams.away.logo, hs: f.goals.home, as: f.goals.away, lg: (f.league || {}).name || "", r: wA === true ? "w" : wA === false ? "l" : "d" });
+    }
+  }
+  M.sort((x, y) => y.t - x.t);
+  const pick = c => ({ id: c.id, n: c.name || "", ph: c.photo || "" });
+  return { a: pick(A), b: pick(B), w: M.filter(x => x.r === "w").length, d: M.filter(x => x.r === "d").length, l: M.filter(x => x.r === "l").length, m: M.slice(0, 30) };
+}
+
 // ---- ScoreAtlas Haftanın 11'i: beste spelers van een speelronde op basis van API-Football-cijfers ----
 async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
@@ -548,6 +587,16 @@ export default {
       await Promise.all([W(), W()]);
       out.sort((p, q) => p.lg.localeCompare(q.lg));
       return new Response(JSON.stringify({ d, cc, tot, o: o0, n: out.length, met: out.filter(x => x.ok).length, L: out }), { headers: H });
+    }
+    if (u.pathname === "/coachh2h") {
+      // Trainer tegen trainer; resultaat 12 uur in cache per trainerpaar/teampaar
+      const H = { ...cors, "content-type": "application/json; charset=utf-8" }, n = k => +u.searchParams.get(k) || 0, h = n("h"), a = n("a"), ch = n("ch"), ca = n("ca");
+      if (!h || !a) return new Response("{}", { headers: H });
+      const k = new Request("https://cvc.scoreatlas/v1/" + h + "-" + a + "-" + ch + "-" + ca), hit = await caches.default.match(k);
+      if (hit) return new Response(await hit.text(), { headers: { ...H, "Cache-Control": "public, max-age=3600" } });
+      let d; try { d = await coachH2H(env, h, a, ch, ca); } catch (e) { return new Response(JSON.stringify({ err: 1 }), { headers: H }); }
+      const body = JSON.stringify(d); ctx.waitUntil(caches.default.put(k, new Response(body, { headers: { "Cache-Control": "public, max-age=43200" } })));
+      return new Response(body, { headers: { ...H, "Cache-Control": "public, max-age=3600" } });
     }
     if (u.pathname === "/fantezi") {
       // ScoreAtlas Fantezi puanı (eigen berekening uit API-Football; cron vult elke ~6 uur)
