@@ -1,7 +1,7 @@
 // ScoreAtlas proxy (Cloudflare Worker)
 // Secret: API_KEY (jouw API-Football key). Optioneel variabele: ALLOW = "https://scoreatlas.org"
 const UP = "https://v3.football.api-sports.io";
-// Relais met eigen vast IP (VPS): API-Football beperkt per IP, en Cloudflare-IP's worden gedeeld met andere sites.
+// Relais met eigen vast IP (VPS, Hetzner): API-Football beperkt per IP, en Cloudflare-IP's worden gedeeld met andere sites.
 // Secrets RELAY (bv. https://relay.scoreatlas.org) + RELAY_TOKEN. Valt het relais uit, dan direct naar API-Football.
 let RLYBAD = 0;
 async function upF(env, path) {
