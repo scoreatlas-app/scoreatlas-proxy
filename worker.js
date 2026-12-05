@@ -1,6 +1,17 @@
 // ScoreAtlas proxy (Cloudflare Worker)
 // Secret: API_KEY (jouw API-Football key). Optioneel variabele: ALLOW = "https://scoreatlas.org"
 const UP = "https://v3.football.api-sports.io";
+// Relais met eigen vast IP (VPS): API-Football beperkt per IP, en Cloudflare-IP's worden gedeeld met andere sites.
+// Secrets RELAY (bv. https://relay.scoreatlas.org) + RELAY_TOKEN. Valt het relais uit, dan direct naar API-Football.
+let RLYBAD = 0;
+async function upF(env, path) {
+  const h = { "x-apisports-key": env.API_KEY };
+  if (env.RELAY && env.RELAY_TOKEN && Date.now() > RLYBAD) {
+    try { const r = await fetch(String(env.RELAY).replace(/\/+$/, "") + path, { headers: { ...h, "x-relay-token": env.RELAY_TOKEN } }); if (r.status < 500 && r.status !== 403 && r.status !== 401) return r; } catch (e) {}
+    RLYBAD = Date.now() + 60000; // 1 minuut niet meer via relais proberen
+  }
+  return fetch(UP + path, { headers: h });
+}
 const UPF = new Map(); // lopende upstream-verzoeken (per isolate), zodat gelijktijdige identieke verzoeken er één delen
 // Hoe lang een antwoord als "vers" geldt (seconden). Langer = minder API-verbruik en sneller.
 const dayOff = p => { const m = p.match(/[?&]date=(\d{4}-\d{2}-\d{2})/); if (!m) return null; return Math.round((Date.parse(m[1] + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 864e5); };
@@ -234,7 +245,7 @@ async function coachH2H(env, h, a, ch, ca) {
 async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
   const hit = await c.match(key); if (hit) { try { return await hit.json(); } catch (e) {} }
-  let j; for (let t = 0; t < 4; t++) { const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); if (!/too many|rate/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(z => setTimeout(z, 2500 * (t + 1))); }
+  let j; for (let t = 0; t < 4; t++) { const r = await upF(env, path); j = await r.json(); if (!/too many|rate/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(z => setTimeout(z, 2500 * (t + 1))); }
   if (j && j.errors && Object.keys(j.errors).length) TWERR.e = TWERR.e || JSON.stringify(j.errors).slice(0, 200);
   if (!(j && j.errors && Object.keys(j.errors).length)) await c.put(key, new Response(JSON.stringify(j), { headers: { "Cache-Control": "public, max-age=" + ttlS } }));
   return j;
@@ -299,7 +310,7 @@ const WL = [39,140,135,78,61,88,144,94,203,71,128,2,3,848,40,179,207,218,113,103
 const WT = [645,611,549,998,40,50,33,42,49,47,541,529,530,157,165,85,496,505,489,194,197,209,211,212];
 async function warm(path, env, cache) {
   try {
-    const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
+    const r = await upF(env, path);
     const txt = await r.text();
     const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
     if (r.ok && !bad && !/"results":\s*0/.test(txt))
@@ -333,7 +344,7 @@ function rlNote(r, txt) { try { const a = +r.headers.get("x-ratelimit-remaining"
 const bgOk = () => Date.now() - RLS.hit > 90000 && !(Date.now() - RLS.t < 60000 && RLS.rem >= 0 && RLS.rem < Math.max(8, RLS.lim * 0.5));
 async function apiJ(path, env) {
   if (await rlCool()) throw new Error("api cooldown rateLimit");
-  const r = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
+  const r = await upF(env, path);
   const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); const rlx = /rateLimit|Too many/i.test(JSON.stringify(j.errors || "")); upc("bg" + path.split("?")[0], rlx); if (rlx) await rlSet();
   if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status + " " + JSON.stringify(j.errors || "").slice(0, 120));
   return j.response || [];
@@ -461,8 +472,8 @@ export default {
       const H = { "content-type": "application/json", "Cache-Control": "no-store", ...cors };
       let cnt = {}; try { cnt = await (await env.CHAT.get(env.CHAT.idFromName("__cnt")).fetch("https://chat/cnt-get")).json(); } catch (e) {}
       const now = Math.floor(Date.now() / 60000), rows = Object.keys(cnt).filter(k => +k > now - 15).sort().map(k => ({ min: new Date(+k * 60000).toISOString().slice(11, 16), tot: Object.entries(cnt[k]).filter(([t]) => !t.startsWith("RL:")).reduce((a, [, n]) => a + n, 0), rl: Object.entries(cnt[k]).filter(([t]) => t.startsWith("RL:")).reduce((a, [, n]) => a + n, 0), top: Object.entries(cnt[k]).sort((a, b) => b[1] - a[1]).slice(0, 8) }));
-      let hd = null; try { const r = await fetch(UP + "/timezone", { headers: { "x-apisports-key": env.API_KEY } }); hd = { all: [...r.headers.entries()].filter(([k]) => /rate|limit|remain/i.test(k)), lim: r.headers.get("x-ratelimit-limit"), rem: r.headers.get("x-ratelimit-remaining"), dl: r.headers.get("x-ratelimit-requests-limit"), dr: r.headers.get("x-ratelimit-requests-remaining"), b: (await r.text()).slice(0, 160) }; } catch (e) {}
-      return new Response(JSON.stringify({ hd, rows }), { headers: H });
+      let hd = null; try { const r = await upF(env, "/timezone"); hd = { all: [...r.headers.entries()].filter(([k]) => /rate|limit|remain/i.test(k)), lim: r.headers.get("x-ratelimit-limit"), rem: r.headers.get("x-ratelimit-remaining"), dl: r.headers.get("x-ratelimit-requests-limit"), dr: r.headers.get("x-ratelimit-requests-remaining"), b: (await r.text()).slice(0, 160) }; } catch (e) {}
+      return new Response(JSON.stringify({ via: env.RELAY && env.RELAY_TOKEN ? (Date.now() > RLYBAD ? "relay" : "direct (relais faalde)") : "direct", hd, rows }), { headers: H });
     }
     if (u.pathname === "/usage") {
       // Toont hoeveel API-aanvragen vandaag gebruikt zijn. /status van API-Football telt zelf niet mee. 60 s in geheugen.
@@ -471,7 +482,7 @@ export default {
       if (hit) d = await hit.json();
       else {
         try {
-          const r = await fetch(UP + "/status", { headers: { "x-apisports-key": env.API_KEY } });
+          const r = await upF(env, "/status");
           const j = await r.json(), q = (j.response || {}).requests || {}, sub = (j.response || {}).subscription || {};
           d = { used: +q.current || 0, limit: +q.limit_day || 0, plan: sub.plan || "", t: Date.now() };
           if (d.limit) await caches.default.put(ck, new Response(JSON.stringify(d), { headers: { "Cache-Control": "public, max-age=60" } }));
@@ -776,7 +787,7 @@ export default {
     const fetchOnce0 = async (tries) => {
       let up, txt;
       if (await rlCool()) return { txt: RLTXT, status: 200, ok: false }; // afkoelen: niet opnieuw tegen de limiet aan lopen
-      up = await fetch(UP + path, { headers: { "x-apisports-key": env.API_KEY } });
+      up = await upF(env, path);
       txt = await up.text(); rlNote(up, txt);
       { const rlx = /rateLimit|Too many requests/i.test(txt); upc("px" + path.split("?")[0], rlx); if (rlx) rlSet(ctx); } // geen directe herhaling meer
       const bad = /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt);
@@ -978,7 +989,7 @@ export class Live {
     setTimeout(() => this.tick(), wait);
   }
   async pull() {
-    const r = await fetch(UP + "/fixtures?live=all", { headers: { "x-apisports-key": this.env.API_KEY } });
+    const r = await upF(this.env, "/fixtures?live=all");
     const rem = parseInt(r.headers.get("x-ratelimit-requests-remaining"), 10);
     if (!isNaN(rem)) this.rem = rem;
     const txt = await r.text();
@@ -1333,7 +1344,7 @@ async function scoutStep(env) {
   let done = false;
   for (let n = 0; n < 4; n++) {
     if (n) await new Promise(r => setTimeout(r, 1500));
-    let j; try { for (let t = 0; t < 2; t++) { const r = await fetch(UP + "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); if (!/rateLimit/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(r => setTimeout(r, 4000)); } } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
+    let j; try { for (let t = 0; t < 2; t++) { const r = await upF(env, "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p); j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); if (!/rateLimit/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(r => setTimeout(r, 4000)); } } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
     if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) { const es = JSON.stringify(j && j.errors || ""); pg.err = "api p" + pg.p + ": " + es.slice(0, 160); if (/rate|limit|request/i.test(es)) break; pg.f++; done = true; break; }
     pg.tot = Math.min((j.paging && j.paging.total) || 1, 40);
     pg.seen += (j.response || []).length;
@@ -1375,7 +1386,7 @@ async function scoutJob(env, k, force) {
   const rows = [];
   let page = 1, total = 1;
   do {
-    let j; try { const r = await fetch(UP + "/players?league=" + id + "&season=" + season + "&page=" + page, { headers: { "x-apisports-key": env.API_KEY } }); j = await r.json(); } catch (e) { break; }
+    let j; try { const r = await upF(env, "/players?league=" + id + "&season=" + season + "&page=" + page); j = await r.json(); } catch (e) { break; }
     if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) break;
     total = Math.min((j.paging && j.paging.total) || 1, 40);
     for (const x of j.response || []) {
