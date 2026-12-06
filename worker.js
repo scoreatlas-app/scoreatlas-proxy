@@ -1363,7 +1363,8 @@ async function scoutStep(env) {
   let done = false;
   for (let n = 0; n < 4; n++) {
     if (n) await new Promise(r => setTimeout(r, 1500));
-    let j; try { for (let t = 0; t < 2; t++) { const r = await upF(env, "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p); j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); if (!/rateLimit/i.test(JSON.stringify(j && j.errors || ""))) break; await new Promise(r => setTimeout(r, 4000)); } } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
+    if ((n && !bgOk()) || await rlCool()) break; // bezoekers eerst; tijdens afkoelen geen nieuwe verzoeken (voortgang blijft bewaard)
+    let j; try { const r = await upF(env, "/players?league=" + pg.id + "&season=" + pg.s + "&page=" + pg.p); j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : ""); const rlx = /rateLimit|Too many/i.test(JSON.stringify(j && j.errors || "")); upc("bg/players", rlx); if (rlx) await rlSet(); } catch (e) { pg.f++; pg.err = "fetch: " + String(e && e.message || e).slice(0, 120); break; }
     if (!j || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) { const es = JSON.stringify(j && j.errors || ""); pg.err = "api p" + pg.p + ": " + es.slice(0, 160); if (/rate|limit|request/i.test(es)) break; pg.f++; done = true; break; }
     pg.tot = Math.min((j.paging && j.paging.total) || 1, 40);
     pg.seen += (j.response || []).length;
