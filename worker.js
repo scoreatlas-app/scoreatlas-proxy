@@ -468,11 +468,13 @@ async function xAuto(env) {
     { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = "bul" + day;
       if (sent < 2 && !P[kb] && hr >= 11 && hr < 14) {
         const BL = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 206: "🏆 Türkiye Kupası" };
-        const ms = L.filter(f => BL[f.league.id] && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+        const TOPB = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 505, 489, 496, 492, 497, 85, 81, 80, 91]);
+        Object.assign(BL, { 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 61: "🇫🇷 Ligue 1" });
+        const ms = L.filter(f => BL[f.league.id] && f.fixture.status.short === "NS" && ([203, 206, 2, 3, 848].includes(f.league.id) || TOPB.has(f.teams.home.id) || TOPB.has(f.teams.away.id))).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
         if (ms.length) {
           const lines = []; let lastL = null;
           const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
-          for (const lid of [203, 206, 2, 3, 848]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
+          for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
           const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
           const head = "📅 GÜNÜN MAÇLARI | " + dl.getUTCDate() + " " + AY[dl.getUTCMonth()], tags = "\n\n⏱️ Saatler TSİ · #ScoreAtlas";
           const t1 = xFit([head, ...lines], 280 - tags.length - 2) ; const used = t1.split("\n").length - 1, rest = lines.slice(used).filter((x, i, A) => !(x === "" && i === 0));
@@ -531,11 +533,28 @@ async function xGoalStep(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const tok = await ffKv(env, "xtok"); if (!tok || !tok.rt) return;
-  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-"), env); } catch (e) { return; }
+  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-140-143", env); } catch (e) { return; }
   const S = (await ffKv(env, "xg")) || {}, seen = {}; let ch = false, sent = 0;
+  // Arda Güler: elk doelpunt van hem (Real Madrid; La Liga, Copa del Rey, Europa) apart tweeten
+  if (L.some(f => f.teams.home.id === 541 || f.teams.away.id === 541)) {
+    const A = (await ffKv(env, "xag")) || {}; let ach = false;
+    for (const f of L) {
+      if (f.teams.home.id !== 541 && f.teams.away.id !== 541) continue;
+      const AG = (f.events || []).filter(e => e.type === "Goal" && !/Missed|Own/i.test(e.detail || "") && !/shootout/i.test(e.comments || "") && /G[üu]ler/i.test((e.player && e.player.name) || ""));
+      const bk = "b" + f.fixture.id; if (A[bk] == null) { A[bk] = AG.length; ach = true; continue; } // basislijn bij eerste keer zien
+      if (AG.length > A[bk] && sent < 2) {
+        const e = AG[AG.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
+        const tx = "⚽ ARDA GÜLER GOL ATTI! 🇹🇷\n\n⏱️ " + m + (/Penalty/i.test(e.detail || "") ? " (penaltı)" : "") + "\n🔴 CANLI | " + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n🏆 " + ln + "\n\n#ArdaGüler #RealMadrid #ScoreAtlas";
+        try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda " + String(x.message).slice(0, 200) }); }
+      }
+      if (AG.length !== A[bk]) { A[bk] = AG.length; ach = true; }
+    }
+    for (const k of Object.keys(A)) if (!L.some(f => "b" + f.fixture.id === k)) { delete A[k]; ach = true; }
+    if (ach) await ffKv(env, "xag", A);
+  }
   for (const f of L) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
-    const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || "")));
+    const big = XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || "")));
     if (!big) continue;
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
