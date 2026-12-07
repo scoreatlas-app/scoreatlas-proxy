@@ -540,7 +540,7 @@ async function xAuto(env) {
       }
     }
     // 2b) nieuw bericht uit het haberpaneel: titel + begin als tweet (max 1 per stap)
-    if (sent < 2) {
+    if (sent < 2 && (await ffKv(env, "xnews")) === 1) { // uit: nieuws alleen tweeten als de eigenaar het vraagt (/x/post)
       let N = []; try { N = await (await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-list")).json(); } catch (e) {}
       for (const x of (Array.isArray(N) ? N : [])) {
         const k = "nw" + (x.id || x.ts); if (P[k]) continue; if (x.au) { await note(k); continue; }
