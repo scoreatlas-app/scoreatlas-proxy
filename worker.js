@@ -300,6 +300,12 @@ async function xRoute(u, env) {
     return page("X hesabı ScoreAtlas'a bağlandı ✅<br>Bu sayfayı kapatabilirsiniz.", "🎉");
   }
   if (!ok) return new Response("forbidden", { status: 403 });
+  if (u.pathname === "/x/res") { // uitslagen van een dag (alleen-lezen, beveiligd): ?d=YYYY-MM-DD&l=203-204-135
+    const d = u.searchParams.get("d") || xDay(), ls = String(u.searchParams.get("l") || "").split("-").map(Number).filter(Boolean);
+    let L = []; try { L = await apiJ("/fixtures?date=" + d + "&timezone=Europe/Istanbul", env); } catch (e) { return new Response('{"error":"api"}', { status: 502 }); }
+    const out = (L || []).filter(f => !ls.length || ls.includes(f.league.id)).map(f => ({ id: f.fixture.id, lg: f.league.name, lid: f.league.id, c: f.league.country, t: new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16), st: f.fixture.status.short, mn: f.fixture.status.elapsed, h: f.teams.home.name, a: f.teams.away.name, gh: f.goals.home, ga: f.goals.away, ht: f.score && f.score.halftime }));
+    return new Response(JSON.stringify(out), { headers: { "content-type": "application/json" } });
+  }
   if (u.pathname === "/x/ref") { const l = +u.searchParams.get("l"), k = RL.indexOf(l); if (k < 0) return new Response('{"error":"l"}', { status: 400 }); await refJob(env, k); return new Response('{"ok":1}', { headers: { "content-type": "application/json" } }); }
   if (u.pathname === "/x/mr") { const d = u.searchParams.get("d") || ""; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return new Response('{"error":"d"}', { status: 400 }); return new Response(JSON.stringify(await mrStep(env, d)), { headers: { "content-type": "application/json" } }); }
   if (u.pathname === "/x/status") {
