@@ -457,7 +457,7 @@ async function xAuto(env) {
     for (const f of mine) {
       if (sent >= 2) break;
       const id = f.fixture.id, t = f.fixture.timestamp * 1000; if (P["lu" + id] || f.fixture.status.short !== "NS" || t - now > 80 * 60000 || t - now < 0) continue;
-      const big = XBIG.has(f.teams.home.id) || XBIG.has(f.teams.away.id); if (!big && f.league.id === 203) continue;
+      const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || ""))); if (!big && f.league.id === 203) continue;
       if (f.league.id !== 203 && !big && f.league.id !== 2) continue;
       const lu = await apiJ("/fixtures/lineups?fixture=" + id, env); if (!lu || lu.length < 2 || !(lu[0].startXI || []).length) continue;
       const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} }
