@@ -464,6 +464,22 @@ async function xAuto(env) {
       const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} }
       await note("lu" + id); sent++;
     }
+    // 2-) maçbülteni om ~11:00 TSİ op dagen met Süper Lig / Europese / bekerduels (1 tweet, zo nodig 1 antwoord)
+    { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = "bul" + day;
+      if (sent < 2 && !P[kb] && hr >= 11 && hr < 14) {
+        const BL = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 206: "🏆 Türkiye Kupası" };
+        const ms = L.filter(f => BL[f.league.id] && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+        if (ms.length) {
+          const lines = []; let lastL = null;
+          const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
+          for (const lid of [203, 206, 2, 3, 848]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
+          const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+          const head = "📅 GÜNÜN MAÇLARI | " + dl.getUTCDate() + " " + AY[dl.getUTCMonth()], tags = "\n\n⏱️ Saatler TSİ · #ScoreAtlas";
+          const t1 = xFit([head, ...lines], 280 - tags.length - 2) ; const used = t1.split("\n").length - 1, rest = lines.slice(used).filter((x, i, A) => !(x === "" && i === 0));
+          try { const r = await xPost(env, t1 + tags); sent++; if (rest.length && r && r.id) { try { await xPost(env, "🔁 Devamı:\n" + xFit(rest, 265), r.id); } catch (e) {} } } catch (e) { await ffKv(env, "xerr", { t: now, e: "bul " + String(e.message).slice(0, 200) }); }
+        }
+        await note(kb);
+      } }
     // 2a) rustige dag (geen Süper Lig/Europees duel): max 2 uitslagtweets uit de top-5 competities, zonder link (goedkoop)
     if (sent < 2 && !mine.length) {
       const hr = new Date(now + 3 * 36e5).getUTCHours(), slot = hr >= 22 ? 2 : hr >= 18 ? 1 : 0; // ~18:00 en ~22:00 TSİ
