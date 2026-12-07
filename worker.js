@@ -1008,7 +1008,7 @@ export default {
       const o0 = +u.searchParams.get("o") || 0, k0 = Math.min(6, +u.searchParams.get("k") || 5), tot = F.length; F.splice(0, o0); F.splice(k0);
       const out = []; let i = 0;
       const one = async x => { const q = { id: x.fixture.id, lid: x.league.id, hid: x.teams.home.id, aid: x.teams.away.id, ts: x.fixture.timestamp, h: x.teams.home.name, a: x.teams.away.name, cc };
-        const ck = new Request("https://hlcache.scoreatlas/fx4/" + q.id + "/" + cc), hit = await caches.default.match(ck); let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
+        const ck = new Request("https://hlcache.scoreatlas/fx5/" + q.id + "/" + cc), hit = await caches.default.match(ck); let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
         if (!Array.isArray(L)) { let A = [], B = []; try { A = await hlFind(q); } catch (e) {} try { B = await hlFind2(q); } catch (e) {} const seen = new Set(); L = [...A, ...B].filter(z => z && z.v && !seen.has(z.v) && seen.add(z.v)).slice(0, 8); ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (L.length ? 10800 : 180) } }))); }
         out.push({ lg: x.league.name, m: q.h + " - " + q.a, ok: L.length > 0, c: (L[0] || {}).c || "" }); };
       const W = async () => { while (i < F.length) { const x = F[i++]; try { await one(x); } catch (e) { out.push({ lg: x.league.name, m: x.teams.home.name + " - " + x.teams.away.name, ok: false, err: String(e && e.message || e).slice(0, 80) }); } } };
@@ -1042,9 +1042,10 @@ export default {
       const dgv = u.searchParams.get("dg") || ""; if (dgv.startsWith("@")) { const f = await hlFeed(dgv); return new Response(JSON.stringify({ id: f.id, c: f.c, v: f.v.map(e => [e.t, new Date(e.p).toISOString().slice(0, 16)]) }), { headers: H }); } if (dgv.startsWith("v:")) { const a = await hlAvail(dgv.slice(2), String((req.cf && req.cf.country) || "")); return new Response(JSON.stringify({ ...a, cc: req.cf && req.cf.country, colo: req.cf && req.cf.colo }), { headers: H }); } if (dgv.startsWith("s:")) { const L = await hlSearch(dgv.slice(2)); return new Response(JSON.stringify(L.slice(0, 12)), { headers: H }); } if (dgv) { const out = []; for (const h of [...new Set([...Object.values(HLC).flat(), ...Object.values(HLT)])]) { try { const f = await hlFeed(h); out.push({ h, id: f.id, c: f.c, n: f.v.length, top: f.v.slice(0, 3).map(e => e.t) }); } catch (e) { out.push({ h, err: String(e) }); } } return new Response(JSON.stringify(out), { headers: H }); }
       const q = { id: +u.searchParams.get("id") || 0, lid: +u.searchParams.get("lid") || 0, hid: +u.searchParams.get("hid") || 0, aid: +u.searchParams.get("aid") || 0, ts: +u.searchParams.get("ts") || 0, h: (u.searchParams.get("h") || "").slice(0, 60), a: (u.searchParams.get("a") || "").slice(0, 60) };
       if (!q.id || !q.h || !q.a) return new Response("{}", { headers: H });
-      const rk = new Request("https://hlcache.scoreatlas/res1/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase());
+      try { const fx0 = ((await apiJ("/fixtures?id=" + q.id, env)) || [])[0]; if (fx0) { q.ts = fx0.fixture.timestamp * 1000; q.gh = fx0.goals.home; q.ga = fx0.goals.away; } } catch (e) {} // nooit een oude video van hetzelfde duel
+      const rk = new Request("https://hlcache.scoreatlas/res2/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase());
       if (!u.searchParams.get("dbg")) { const rh = await caches.default.match(rk); if (rh) return new Response(await rh.text(), { headers: { ...H, "Cache-Control": "private, max-age=1800" } }); } // al gevonden: direct antwoord
-      const ck = new Request("https://hlcache.scoreatlas/fx4/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase()), c = caches.default, hit = await c.match(ck);
+      const ck = new Request("https://hlcache.scoreatlas/fx5/" + q.id + "/" + String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase()), c = caches.default, hit = await c.match(ck);
       const cc = String((req.cf && req.cf.country) || u.searchParams.get("cc") || "").toUpperCase(); q.cc = cc;
       let L = null; if (hit) { try { L = await hit.json(); } catch (e) {} }
       if (!Array.isArray(L)) {
@@ -1066,7 +1067,8 @@ export default {
       let pick = null, alt = null;
       let tries = 0; const LOG = [];
       for (const x of C) {
-        if (!homeOk(x)) { LOG.push([x.c, "home"]); continue; } if (HLBAD.test(hlN(x.t))) { LOG.push([x.c, "geen wedstrijdsamenvatting"]); continue; } if (++tries > 4) break;
+        if (!homeOk(x)) { LOG.push([x.c, "home"]); continue; }
+        if (q.gh != null) { const sm = String(x.t).replace(/\b(19|20)\d\d\s*[\/-]\s*\d{2,4}\b/g, " ").match(/(?:^|[^\d])(\d{1,2})\s*[-–:]\s*(\d{1,2})(?![\d])/); if (sm && !((+sm[1] === q.gh && +sm[2] === q.ga) || (+sm[1] === q.ga && +sm[2] === q.gh))) { LOG.push([x.c, "andere uitslag"]); continue; } } if (HLBAD.test(hlN(x.t))) { LOG.push([x.c, "geen wedstrijdsamenvatting"]); continue; } if (++tries > 4) break;
         let a; try { a = await hlAvail(x.v, cc); } catch (e) { continue; } LOG.push([x.c, x.t.slice(0, 40), a.st, a.rs, a.ok, a.d ? new Date(a.d).toISOString().slice(0, 10) : ""]);
         if (!a.ok) continue;
         // Datum zeker weten (anders kan een oud duel tussen dezelfde clubs verschijnen)
