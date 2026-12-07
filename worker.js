@@ -444,20 +444,36 @@ async function mrStep(env, date) {
   return { n };
 }
 // ---- Zuid-Amerika: uitslagtweets in het Spaans/Portugees voor grote clubs (avond daar = nacht bij ons) ----
-const SALG = { 128: ["es", "Liga Profesional", "#LigaProfesional"], 13: ["es", "Copa Libertadores", "#Libertadores"], 11: ["es", "Copa Sudamericana", "#Sudamericana"], 71: ["pt", "Brasileirão", "#Brasileirão"], 73: ["pt", "Copa do Brasil", "#CopaDoBrasil"] };
+const SALG = { 88: ["nl", "Eredivisie", "#Eredivisie"], 90: ["nl", "KNVB Beker", "#KNVBbeker"], 128: ["es", "Liga Profesional", "#LigaProfesional"], 13: ["es", "Copa Libertadores", "#Libertadores"], 11: ["es", "Copa Sudamericana", "#Sudamericana"], 71: ["pt", "Brasileirão", "#Brasileirão"], 73: ["pt", "Copa do Brasil", "#CopaDoBrasil"] };
+const NLBIG = /^(Ajax|PSV|Feyenoord|AZ Alkmaar|AZ$|FC Twente|Twente|FC Utrecht|Utrecht)/i;
 const SABIG = /^(Boca Juniors|River Plate|Racing Club|Independiente|San Lorenzo|Estudiantes|V[eé]lez|Rosario Central|Newell|Flamengo|Palmeiras|Corinthians|S[aã]o Paulo|Santos|Fluminense|Gr[eê]mio|Internacional|Atletico[- ]MG|Atl[eé]tico Mineiro|Botafogo|Vasco|Cruzeiro|Bahia)/i;
 function xFTsa(f) {
-  const [lang, ln, ht0] = SALG[f.league.id], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime, es = lang === "es";
-  const fix = x => x.replace(/ \(k\.k\.\)/g, es ? " (e.c.)" : " (contra)");
+  const [lang, ln, ht0] = SALG[f.league.id], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime, es = lang === "es", nl = lang === "nl";
+  const fix = x => x.replace(/ \(k\.k\.\)/g, nl ? " (e.d.)" : es ? " (e.c.)" : " (contra)");
   const pen = f.score && f.score.penalty && f.score.penalty.home != null ? " (pen. " + f.score.penalty.home + "-" + f.score.penalty.away + ")" : "";
-  const lines = ["🏁 RESULTADO FINAL | " + ln, "", h + " " + f.goals.home + "-" + f.goals.away + " " + a + pen];
-  if (ht && ht.home != null) lines.push((es ? "Entretiempo: " : "Intervalo: ") + ht.home + "-" + ht.away);
+  const lines = [(nl ? "🏁 EINDSTAND | " : "🏁 RESULTADO FINAL | ") + ln, "", h + " " + f.goals.home + "-" + f.goals.away + " " + a + pen];
+  if (ht && ht.home != null) lines.push((nl ? "Rust: " : es ? "Entretiempo: " : "Intervalo: ") + ht.home + "-" + ht.away);
   lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + fix(G[f.teams.home.id].join(", ")));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + fix(G[f.teams.away.id].join(", ")));
-  const tags = ht0 + " " + xTag(h) + " " + xTag(a), cta = es ? "🔔 ¡Seguinos y no te pierdas ningún gol!" : "🔔 Siga e não perca nenhum gol!";
+  const tags = ht0 + " " + xTag(h) + " " + xTag(a), cta = nl ? "🔔 Volg ons en mis geen enkel doelpunt!" : es ? "🔔 ¡Seguinos y no te pierdas ningún gol!" : "🔔 Siga e não perca nenhum gol!";
   const body = xFit(lines, 270 - tags.length - cta.length - 4), out = body + "\n\n" + tags + "\n" + cta;
   return out.length <= 280 ? out : body + "\n\n" + tags;
+}
+async function xNL(env, P, note, sent) {
+  const day = new Date(Date.now() + 1 * 36e5).toISOString().slice(0, 10);
+  let L = []; try { L = await apiJ("/fixtures?date=" + day + "&timezone=Europe/Amsterdam", env); } catch (e) { return sent; }
+  for (const f of L || []) {
+    if (sent >= 2) break;
+    if (![88, 90].includes(f.league.id) || !/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue;
+    if (!NLBIG.test(f.teams.home.name || "") && !NLBIG.test(f.teams.away.name || "")) continue;
+    const id = f.fixture.id; if (P["nl" + id]) continue;
+    if (Date.now() - f.fixture.timestamp * 1000 > 5 * 36e5) { await note("nl" + id); continue; }
+    let d = f; try { d = (await apiJ("/fixtures?id=" + id, env))[0] || f; } catch (e) {}
+    try { await xPost(env, xFTsa(d)); sent++; } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "nl " + String(e.message).slice(0, 200) }); }
+    await note("nl" + id);
+  }
+  return sent;
 }
 async function xSA(env, P, note, sent) {
   const uh = new Date().getUTCHours(); if (!(uh >= 20 || uh < 7)) return sent; // alleen tijdens hun middag/avond
@@ -506,6 +522,7 @@ async function xAuto(env) {
     }
     // 1b) Zuid-Amerika (Spaans/Portugees)
     try { sent = await xSA(env, P, note, sent); } catch (e) {}
+    try { sent = await xNL(env, P, note, sent); } catch (e) {}
     // 2-) maçbülteni om ~11:00 TSİ op dagen met Süper Lig / Europese / bekerduels (1 tweet, zo nodig 1 antwoord)
     { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = "bul" + day;
       if (sent < 2 && !P[kb] && hr >= 11 && hr < 14) {
