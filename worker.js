@@ -309,8 +309,11 @@ async function xRoute(u, env) {
     const id = +u.searchParams.get("id"); const f = (await apiJ("/fixtures?id=" + id, env))[0]; if (!f) return new Response("{}", { headers: H });
     return new Response(JSON.stringify({ ft: XLG[f.league.id] ? xFT(f) : null }), { headers: H });
   }
+  if (u.pathname === "/x/d") { // concept in stukjes (korte URL's): i=0 begint opnieuw
+    const i = +u.searchParams.get("i") || 0, d = i ? ((await ffKv(env, "xdraft")) || "") : ""; await ffKv(env, "xdraft", d + (u.searchParams.get("t") || "")); return new Response(JSON.stringify({ len: (d + (u.searchParams.get("t") || "")).length }), { headers: H });
+  }
   if (u.pathname === "/x/post") {
-    const t = u.searchParams.get("t"); if (!t) return new Response(JSON.stringify({ err: "geen tekst" }), { headers: H });
+    const t = u.searchParams.get("d") ? await ffKv(env, "xdraft") : u.searchParams.get("t"); if (!t) return new Response(JSON.stringify({ err: "geen tekst" }), { headers: H });
     try { const d = await xPost(env, t, u.searchParams.get("r")); return new Response(JSON.stringify({ ok: 1, id: d.id }), { headers: H }); }
     catch (e) { return new Response(JSON.stringify({ err: String(e.message).slice(0, 240) }), { headers: H }); }
   }
