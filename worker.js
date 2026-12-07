@@ -503,7 +503,7 @@ async function xGoalStep(env) {
   const S = (await ffKv(env, "xg")) || {}, seen = {}; let ch = false, sent = 0;
   for (const f of L) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
-    const big = XBIG.has(f.teams.home.id) || XBIG.has(f.teams.away.id);
+    const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || "")));
     if (!big) continue;
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
