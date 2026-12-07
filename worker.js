@@ -353,7 +353,7 @@ function xFT(f) {
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + G[f.teams.home.id].join(", "));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
   const tags = L[1] + " " + xTag(h) + " " + xTag(a);
-  const big = [f.teams.home.id, f.teams.away.id].some(t => XBIG.has(t) || t === 564);
+  const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || ""));
   if (big) { // grote wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
     const ln = "📊 Tüm detaylar: https://scoreatlas.org/?m=" + f.fixture.id;
     const body2 = xFit(lines, 270 - tags.length - 40);
@@ -408,7 +408,7 @@ function mrText(f) {
   P.push("Kadrolar, canlı anlatım ve tüm detaylar ScoreAtlas maç sayfasında.");
   return { t: title.slice(0, 160), b: P.join("\n\n").slice(0, 6000) };
 }
-const mrWant = f => f.league.id === 203 || ([2, 3, 848].includes(f.league.id) && (XBIG.has(f.teams.home.id) || XBIG.has(f.teams.away.id) || f.teams.home.id === 564 || f.teams.away.id === 564));
+const mrWant = f => f.league.id === 203 || ([2, 3, 848].includes(f.league.id) && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || "")));
 async function mrPublish(env, f) {
   const o = mrText(f), ts = f.fixture.timestamp * 1000 + 115 * 60000;
   const r = await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-op", { method: "POST", body: JSON.stringify({ a: "new", t: o.t, b: o.b, lg: f.league.id === 203 ? "sl" : "eu", l: "tr", au: 1, ts: Math.min(ts, Date.now()) }) });
