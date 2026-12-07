@@ -258,6 +258,60 @@ async function coachH2H(env, h, a, ch, ca) {
   return { a: pick(A), b: pick(B), w: M.filter(x => x.r === "w").length, d: M.filter(x => x.r === "d").length, l: M.filter(x => x.r === "l").length, m: M.slice(0, 30) };
 }
 
+// ---- X (Twitter) koppeling via OAuth 2.0 (PKCE). Secrets: X_CLIENT_ID, X_CLIENT_SECRET, X_BOT_KEY (beheersleutel).
+// Tokens staan in de DO (__coach, sleutel f:xtok); access token wordt automatisch ververst.
+const XCB = "https://api.scoreatlas.org/x/callback";
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const xBasic = env => "Basic " + btoa(env.X_CLIENT_ID + ":" + env.X_CLIENT_SECRET);
+async function xTokReq(env, body) {
+  const r = await fetch("https://api.x.com/2/oauth2/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", authorization: xBasic(env) }, body: new URLSearchParams({ client_id: env.X_CLIENT_ID, ...body }).toString() });
+  const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error("token " + r.status + " " + JSON.stringify(j).slice(0, 160));
+  return { at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 7200) * 1000 - 120000 };
+}
+async function xToken(env) {
+  let t = await ffKv(env, "xtok"); if (!t || !t.rt) throw new Error("not linked");
+  if (Date.now() < t.exp) return t.at;
+  const n = await xTokReq(env, { grant_type: "refresh_token", refresh_token: t.rt }); if (!n.rt) n.rt = t.rt;
+  await ffKv(env, "xtok", n); return n.at;
+}
+async function xPost(env, text, reply) {
+  const at = await xToken(env), body = { text: String(text).slice(0, 4000) }; if (reply) body.reply = { in_reply_to_tweet_id: String(reply) };
+  const r = await fetch("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: "Bearer " + at, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("post " + r.status + " " + JSON.stringify(j).slice(0, 200)); return j.data || j;
+}
+async function xRoute(u, env) {
+  const H = { "content-type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, key = u.searchParams.get("k") || "";
+  const ok = env.X_BOT_KEY && key === env.X_BOT_KEY;
+  if (!env.X_CLIENT_ID || !env.X_CLIENT_SECRET) return new Response(JSON.stringify({ err: "X_CLIENT_ID/X_CLIENT_SECRET ontbreken" }), { headers: H });
+  if (u.pathname === "/x/login") {
+    if (!ok) return new Response("forbidden", { status: 403 });
+    const ver = b64u(crypto.getRandomValues(new Uint8Array(48))), st = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const ch = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ver)));
+    await ffKv(env, "xpk", { st, ver, t: Date.now() });
+    const q = new URLSearchParams({ response_type: "code", client_id: env.X_CLIENT_ID, redirect_uri: XCB, scope: "tweet.read tweet.write users.read offline.access media.write", state: st, code_challenge: ch, code_challenge_method: "S256" });
+    return Response.redirect("https://x.com/i/oauth2/authorize?" + q.toString(), 302);
+  }
+  if (u.pathname === "/x/callback") {
+    const pk = await ffKv(env, "xpk"), code = u.searchParams.get("code"), st = u.searchParams.get("state");
+    const page = (t, c) => new Response('<!doctype html><meta name="viewport" content="width=device-width"><body style="font:18px system-ui;background:#0b1220;color:#fff;display:flex;align-items:center;justify-content:center;height:90vh;text-align:center;padding:20px"><div><div style="font-size:54px">' + c + '</div>' + t + '</div>', { headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!pk || !code || st !== pk.st || Date.now() - pk.t > 15 * 60000) return page("Bağlantı geçersiz veya süresi doldu. Yeniden deneyin.", "⚠️");
+    try { await ffKv(env, "xtok", await xTokReq(env, { grant_type: "authorization_code", code, redirect_uri: XCB, code_verifier: pk.ver })); await ffKv(env, "xpk", { st: "-", t: 0 }); }
+    catch (e) { return page("Hata: " + String(e.message).slice(0, 160), "❌"); }
+    return page("X hesabı ScoreAtlas'a bağlandı ✅<br>Bu sayfayı kapatabilirsiniz.", "🎉");
+  }
+  if (!ok) return new Response("forbidden", { status: 403 });
+  if (u.pathname === "/x/status") {
+    try { const at = await xToken(env); const r = await fetch("https://api.x.com/2/users/me", { headers: { authorization: "Bearer " + at } }); const j = await r.json(); return new Response(JSON.stringify({ linked: true, user: j.data && j.data.username }), { headers: H }); }
+    catch (e) { return new Response(JSON.stringify({ linked: false, err: String(e.message).slice(0, 160) }), { headers: H }); }
+  }
+  if (u.pathname === "/x/post") {
+    const t = u.searchParams.get("t"); if (!t) return new Response(JSON.stringify({ err: "geen tekst" }), { headers: H });
+    try { const d = await xPost(env, t, u.searchParams.get("r")); return new Response(JSON.stringify({ ok: 1, id: d.id }), { headers: H }); }
+    catch (e) { return new Response(JSON.stringify({ err: String(e.message).slice(0, 240) }), { headers: H }); }
+  }
+  return new Response("not found", { status: 404 });
+}
+
 // ---- ScoreAtlas Haftanın 11'i: beste spelers van een speelronde op basis van API-Football-cijfers ----
 async function twGet(env, path, ttlS) {
   const c = caches.default, key = new Request("https://totw.cache.scoreatlas" + path);
@@ -640,6 +694,7 @@ export default {
       out.sort((p, q) => p.lg.localeCompare(q.lg));
       return new Response(JSON.stringify({ d, cc, tot, o: o0, n: out.length, met: out.filter(x => x.ok).length, L: out }), { headers: H });
     }
+    if (u.pathname.startsWith("/x/")) return xRoute(u, env);
     if (u.pathname === "/coachh2h") {
       // Trainer tegen trainer; resultaat 12 uur in cache per trainerpaar/teampaar
       const H = { ...cors, "content-type": "application/json; charset=utf-8" }, n = k => +u.searchParams.get(k) || 0, h = n("h"), a = n("a"), ch = n("ch"), ca = n("ca");
