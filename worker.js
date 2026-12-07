@@ -310,7 +310,7 @@ async function xRoute(u, env) {
     return new Response(JSON.stringify({ ft: XLG[f.league.id] ? xFT(f) : null }), { headers: H });
   }
   if (u.pathname === "/x/d") { // concept in stukjes (korte URL's): i=0 begint opnieuw
-    const i = +u.searchParams.get("i") || 0, d = i ? ((await ffKv(env, "xdraft")) || "") : ""; await ffKv(env, "xdraft", d + (u.searchParams.get("t") || "")); return new Response(JSON.stringify({ len: (d + (u.searchParams.get("t") || "")).length }), { headers: H });
+    const i = +u.searchParams.get("i") || 0, d = i ? ((await ffKv(env, "xdraft")) || "") : "", c = u.searchParams.get("c") || u.searchParams.get("t") || ""; await ffKv(env, "xdraft", d + c); return new Response(JSON.stringify({ len: (d + c).length, end: (d + c).slice(-12) }), { headers: H });
   }
   if (u.pathname === "/x/post") {
     const t = u.searchParams.get("d") ? await ffKv(env, "xdraft") : u.searchParams.get("t"); if (!t) return new Response(JSON.stringify({ err: "geen tekst" }), { headers: H });
@@ -393,6 +393,19 @@ async function xAuto(env) {
       const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} }
       await note("lu" + id); sent++;
     }
+    // 2b) nieuw bericht uit het haberpaneel: titel + begin als tweet (max 1 per stap)
+    if (sent < 2) {
+      let N = []; try { N = await (await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-list")).json(); } catch (e) {}
+      for (const x of (Array.isArray(N) ? N : [])) {
+        const k = "nw" + (x.id || x.ts); if (P[k]) continue;
+        if (!x.ts || now - x.ts > 2 * 36e5) { await note(k); continue; } // oude berichten niet alsnog tweeten
+        const ti = String(x.t || "").replace(/^\s*Başlık\s*:\s*/i, "").trim(), body = String(x.b || "").replace(/^\s*(Metin)\s*:\s*/i, "").replace(/\*\*/g, "").replace(/\n+/g, " ").trim();
+        let tx = "📰 " + ti + "\n\n", rest = 280 - tx.length - 16; let sn2 = body.slice(0, Math.max(0, rest)); if (body.length > sn2.length) sn2 = sn2.replace(/\s+\S*$/, "") + "…";
+        tx += sn2 + "\n\n#ScoreAtlas";
+        try { await xPost(env, tx.slice(0, 280)); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "news " + String(e.message).slice(0, 200) }); }
+        await note(k); break;
+      }
+    }
     // 3) nachtoverzicht om ca. 00:05 TSİ voor de vorige dag
     const ist = new Date(now + 3 * 36e5), hh = ist.getUTCHours(), yday = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10);
     if (hh === 0 && ist.getUTCMinutes() >= 5 && !P["sum" + yday] && sent < 2) {
@@ -422,10 +435,16 @@ async function xGoalStep(env) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
     const big = XBIG.has(f.teams.home.id) || XBIG.has(f.teams.away.id);
     if (!big) continue;
-    const prev = S[id];
-    if (prev == null) { S[id] = key; ch = true; continue; } // eerste keer: alleen onthouden
-    if (prev === key) continue;
-    const [ph, pa] = prev.split("-").map(Number); S[id] = key; ch = true;
+    const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
+    const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
+    if (pv == null) { S[id] = { k: key, r: RC.length, p: MP.length }; ch = true; continue; } // eerste keer: alleen onthouden
+    const o = typeof pv === "string" ? { k: pv, r: RC.length, p: MP.length } : pv, L2a = XLG[f.league.id], tg = L2a[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name), sc0 = f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name;
+    const mm = e => e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", pn = e => String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "");
+    if (RC.length > (o.r || 0) && sent < 2) { const e = RC[RC.length - 1]; try { await xPost(env, ("🟥 KIRMIZI KART! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " oyundan atıldı" + (/Second/i.test(e.detail || "") ? " (ikinci sarı)" : "") + "\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    if (MP.length > (o.p || 0) && sent < 2) { const e = MP[MP.length - 1]; try { await xPost(env, ("❌ PENALTI KAÇTI! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " penaltıdan yararlanamadı\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    o.r = RC.length; o.p = MP.length;
+    if (prev === key) { S[id] = o; ch = true; continue; }
+    const [ph, pa] = prev.split("-").map(Number); o.k = key; S[id] = o; ch = true;
     if (hg + ag <= ph + pa || sent >= 2) continue; // afgekeurd (VAR) of te veel tegelijk
     const sc = hg > ph ? f.teams.home : f.teams.away;
     const G = (f.events || []).filter(e => e.type === "Goal" && !/Missed/i.test(e.detail || "")).pop();
