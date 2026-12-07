@@ -325,6 +325,7 @@ async function xRoute(u, env) {
 const XLG = { 203: ["Süper Lig", "#SüperLig"], 2: ["Şampiyonlar Ligi", "#ŞampiyonlarLigi"], 3: ["Avrupa Ligi", "#AvrupaLigi"], 848: ["Konferans Ligi", "#KonferansLigi"] };
 const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
 const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLiga"], 135: ["Serie A", "#SerieA"], 78: ["Bundesliga", "#Bundesliga"], 61: ["Ligue 1", "#Ligue1"] }; // alleen voor rustige dagen
+const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 505, 489, 496, 492, 85]); // Europese topclubs: CL-duels tussen twee van deze = canlı goltweets
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 const xDay = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10); // Istanbul-datum
@@ -562,7 +563,7 @@ async function xGoalStep(env) {
   }
   for (const f of L) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
-    const big = XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || "")));
+    const big = XLG[f.league.id] && ([f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || ""))) || (f.league.id === 2 && XGIANT.has(f.teams.home.id) && XGIANT.has(f.teams.away.id)));
     if (!big) continue;
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
