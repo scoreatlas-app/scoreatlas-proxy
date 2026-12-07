@@ -577,7 +577,7 @@ async function xGoalStep(env) {
       if (f.teams.home.id !== 541 && f.teams.away.id !== 541) continue;
       const AG = (f.events || []).filter(e => e.type === "Goal" && !/Missed|Own/i.test(e.detail || "") && !/shootout/i.test(e.comments || "") && /G[üu]ler/i.test((e.player && e.player.name) || ""));
       const bk = "b" + f.fixture.id; if (A[bk] == null) { A[bk] = AG.length; A["a" + f.fixture.id] = (f.events || []).filter(e => e.type === "Goal" && /G[üu]ler/i.test((e.assist && e.assist.name) || "")).length; ach = true; continue; } // basislijn bij eerste keer zien
-      if (AG.length > A[bk] && sent < 2) {
+      if (AG.length > A[bk] && sent < 5) {
         const e = AG[AG.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
         const tx = "⚽ ARDA GÜLER GOL ATTI! 🇹🇷\n\n⏱️ " + m + (/Penalty/i.test(e.detail || "") ? " (penaltı)" : "") + "\n🔴 CANLI | " + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n🏆 " + ln + "\n\n#ArdaGüler #RealMadrid #ScoreAtlas";
         try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda " + String(x.message).slice(0, 200) }); }
@@ -585,7 +585,7 @@ async function xGoalStep(env) {
       if (AG.length !== A[bk]) { A[bk] = AG.length; ach = true; }
       const AS = (f.events || []).filter(e => e.type === "Goal" && !/Missed|Own/i.test(e.detail || "") && !/shootout/i.test(e.comments || "") && /G[üu]ler/i.test((e.assist && e.assist.name) || ""));
       const ak = "a" + f.fixture.id; if (A[ak] == null) { A[ak] = AS.length; ach = true; continue; }
-      if (AS.length > A[ak] && sent < 2) {
+      if (AS.length > A[ak] && sent < 5) {
         const e = AS[AS.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
         const tx = "🅰️ ARDA GÜLER'DEN ASİST! 🇹🇷\n\n⏱️ " + m + " Golü atan: " + String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "") + "\n🔴 CANLI | " + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n🏆 " + ln + "\n\n#ArdaGüler #RealMadrid #ScoreAtlas";
         try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda-a " + String(x.message).slice(0, 200) }); }
@@ -597,19 +597,21 @@ async function xGoalStep(env) {
   }
   for (const f of L) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
-    const big = XLG[f.league.id] && ([f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || ""))) || (f.league.id === 2 && XGIANT.has(f.teams.home.id) && XGIANT.has(f.teams.away.id)));
+    const big = XLG[f.league.id] && (f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || (f.league.id === 2 && XGIANT.has(f.teams.home.id) && XGIANT.has(f.teams.away.id)));
     if (!big) continue;
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
     if (pv == null) { S[id] = { k: key, r: RC.length, p: MP.length }; ch = true; continue; } // eerste keer: alleen onthouden
     const o = typeof pv === "string" ? { k: pv, r: RC.length, p: MP.length } : pv, L2a = XLG[f.league.id], tg = L2a[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name), sc0 = f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name;
     const mm = e => e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", pn = e => String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "");
-    if (RC.length > (o.r || 0) && sent < 2) { const e = RC[RC.length - 1]; try { await xPost(env, ("🟥 KIRMIZI KART! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " oyundan atıldı" + (/Second/i.test(e.detail || "") ? " (ikinci sarı)" : "") + "\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
-    if (MP.length > (o.p || 0) && sent < 2) { const e = MP[MP.length - 1]; try { await xPost(env, ("❌ PENALTI KAÇTI! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " penaltıdan yararlanamadı\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    if (RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; try { await xPost(env, ("🟥 KIRMIZI KART! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " oyundan atıldı" + (/Second/i.test(e.detail || "") ? " (ikinci sarı)" : "") + "\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    if (MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; try { await xPost(env, ("❌ PENALTI KAÇTI! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " penaltıdan yararlanamadı\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
     o.r = RC.length; o.p = MP.length;
     if (prev === key) { S[id] = o; ch = true; continue; }
-    const [ph, pa] = prev.split("-").map(Number); o.k = key; S[id] = o; ch = true;
-    if (hg + ag <= ph + pa || sent >= 2) continue; // afgekeurd (VAR) of te veel tegelijk
+    const [ph, pa] = prev.split("-").map(Number);
+    if (hg + ag > ph + pa && sent >= 5) { o.k = prev; S[id] = o; ch = true; continue; } // te veel tegelijk: volgende minuut alsnog
+    o.k = key; S[id] = o; ch = true;
+    if (hg + ag <= ph + pa) continue; // afgekeurd (VAR)
     const sc = hg > ph ? f.teams.home : f.teams.away;
     const G = (f.events || []).filter(e => e.type === "Goal" && !/Missed/i.test(e.detail || "")).pop();
     const m = G ? (G.time.elapsed + (G.time.extra ? "+" + G.time.extra : "") + "'") : ((f.fixture.status.elapsed || "") + "'");
