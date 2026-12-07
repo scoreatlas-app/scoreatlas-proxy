@@ -641,7 +641,8 @@ async function xGoalStep(env) {
     const m = G ? (G.time.elapsed + (G.time.extra ? "+" + G.time.extra : "") + "'") : ((f.fixture.status.elapsed || "") + "'");
     const who = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") + (/Own/i.test(G.detail || "") ? " (k.k.)" : /Penalty/i.test(G.detail || "") ? " (p)" : "") : "";
     const L2 = XLG[f.league.id];
-    const fb = sc.id === 611, txt = (fb ? "💛💙 GOOOOOL FENERBAHÇE! ⚽🔥" : "⚽ GOL | " + sc.name) + "\n\n" + (who ? "⏱️ " + m + " " + who + "\n\n" : "⏱️ " + m + "\n\n") + "🔴 CANLI | " + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name) + "\n🔔 Gollerden ilk sen haberdar ol: takip et!";
+    const fb = sc.id === 611, eu = [2, 3, 848].includes(f.league.id), trc = XBIG.has(sc.id) || /^(Başakşehir|Istanbul Basaksehir|Samsunspor|Göztepe|Goztepe|Konyaspor|Kasımpaşa|Kasimpasa|Sivasspor|Antalyaspor|Alanyaspor|Kayserispor|Rizespor|Gaziantep|Eyüpspor|Kocaelispor|Amed)/i.test(sc.name || "");
+    const txt = (fb ? "💛💙 GOOOOOL FENERBAHÇE! ⚽🔥" : eu && trc ? "🇹🇷 GOOOOOL " + sc.name.toLocaleUpperCase("tr") + "! ⚽🔥" : "⚽ GOL | " + sc.name) + "\n\n" + (who ? "⏱️ " + m + " " + who + "\n\n" : "⏱️ " + m + "\n\n") + "🔴 CANLI | " + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name) + "\n🔔 Gollerden ilk sen haberdar ol: takip et!";
     try { await xPost(env, txt.slice(0, 280)); sent++; } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
