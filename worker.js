@@ -300,6 +300,7 @@ async function xRoute(u, env) {
     return page("X hesabı ScoreAtlas'a bağlandı ✅<br>Bu sayfayı kapatabilirsiniz.", "🎉");
   }
   if (!ok) return new Response("forbidden", { status: 403 });
+  if (u.pathname === "/x/mr") { const d = u.searchParams.get("d") || ""; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return new Response('{"error":"d"}', { status: 400 }); return new Response(JSON.stringify(await mrStep(env, d)), { headers: { "content-type": "application/json" } }); }
   if (u.pathname === "/x/status") {
     try { const at = await xToken(env); const r = await fetch("https://api.x.com/2/users/me", { headers: { authorization: "Bearer " + at } }); const j = await r.json(); return new Response(JSON.stringify({ linked: true, user: j.data && j.data.username, cfg: await ffKv(env, "xcfg"), err: await ffKv(env, "xerr"), sent: Object.keys((await ffKv(env, "xp")) || {}).length }), { headers: H }); }
     catch (e) { return new Response(JSON.stringify({ linked: false, err: String(e.message).slice(0, 160) }), { headers: H }); }
@@ -364,6 +365,69 @@ function xLU(f, lu) {
   const head = "📋 İLK 11'LER | " + L[0] + "\n" + f.teams.home.name + " - " + f.teams.away.name + " · " + tk + " (TSİ)";
   return [head + "\n\n" + one(H).slice(0, 270 - head.length - 4), "🔁 " + one(A).slice(0, 268)];
 }
+// ---- Automatische maçraporen in het haberpaneel (Süper Lig + Turkse topclubs in Europa) ----
+function mrText(f) {
+  const h = f.teams.home.name, a = f.teams.away.name, gh = f.goals.home, ga = f.goals.away, L = XLG[f.league.id] || [f.league.name], ht = f.score && f.score.halftime;
+  const pen = f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty : null;
+  const rnd = String(f.league.round || "").match(/(\d+)\s*$/), wk = f.league.id === 203 && rnd ? rnd[1] + ". hafta" : String(f.league.round || "").replace(/Regular Season - /, "");
+  const title = h + " " + gh + "-" + ga + " " + a + " | Maç Raporu";
+  const P = [];
+  let lead = "**" + L[0] + "**" + (wk ? " " + wk : "") + " karşılaşmasında " + h + " ile " + a + " karşı karşıya geldi. Mücadele " + gh + "-" + ga + " sona erdi";
+  if (pen) lead += " ve seri penaltılarda " + pen.home + "-" + pen.away + " sonuç alındı";
+  lead += ". " + (pen ? (pen.home > pen.away ? h : a) + " turu geçen taraf oldu." : gh > ga ? "Sahadan galibiyetle ayrılan taraf " + h + " oldu." : ga > gh ? "Sahadan galibiyetle ayrılan taraf " + a + " oldu." : "Takımlar puanları paylaştı.");
+  if (ht && ht.home != null) lead += " İlk yarı " + ht.home + "-" + ht.away + " tamamlandı.";
+  P.push(lead);
+  const mm = e => e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", pn = e => String((e.player && e.player.name) || "?").replace(/^[A-Z]\.\s*/, "");
+  const G = xGoals(f), gl = [];
+  for (const [tid, tn] of [[f.teams.home.id, h], [f.teams.away.id, a]]) for (const g of G[tid]) { const q = g.match(/ (\d+)(?:\+(\d+))?'/) || [0, 0, 0]; gl.push({ m: +q[1] + (+q[2] || 0) / 100, s: "**" + g.replace(/^(.*) (\d+(?:\+\d+)?')(.*)$/, "$2 $1$3") + "** (" + tn + ")" }); }
+  gl.sort((x, y) => x.m - y.m);
+  if (gl.length) P.push("## ⚽ Goller", gl.map(x => "- " + x.s).join("\n"));
+  const RC = (f.events || []).filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || ""));
+  if (RC.length) P.push("## 🟥 Kırmızı kartlar", RC.map(e => "- " + mm(e) + " " + pn(e) + " (" + ((e.team && e.team.name) || "") + ")" + (/Second/i.test(e.detail || "") ? " – ikinci sarı" : "")).join("\n"));
+  const MP = (f.events || []).filter(e => e.type === "Goal" && /Missed/i.test(e.detail || "") && !/shootout/i.test(e.comments || ""));
+  if (MP.length) P.push("## ❌ Kaçan penaltılar", MP.map(e => "- " + mm(e) + " " + pn(e) + " (" + ((e.team && e.team.name) || "") + ")").join("\n"));
+  const S = f.statistics || [], sv = (i, ty) => { const x = ((S[i] || {}).statistics || []).find(z => z.type === ty); return x && x.value != null ? x.value : null; };
+  if (S.length === 2) {
+    const rows = [["Topla oynama", "Ball Possession"], ["Toplam şut", "Total Shots"], ["İsabetli şut", "Shots on Goal"], ["Gol beklentisi (xG)", "expected_goals"], ["Korner", "Corner Kicks"], ["Faul", "Fouls"], ["Sarı kart", "Yellow Cards"], ["Kurtarış", "Goalkeeper Saves"]]
+      .map(([n, t]) => { const x = sv(0, t), y = sv(1, t); return x == null && y == null ? "" : "- " + n + ": **" + (x == null ? 0 : x) + " – " + (y == null ? 0 : y) + "**"; }).filter(Boolean);
+    if (rows.length) P.push("## 📊 İstatistikler (" + h + " – " + a + ")", rows.join("\n"));
+  }
+  let best = null;
+  for (const t of f.players || []) for (const p of t.players || []) { const g = ((p.statistics || [])[0] || {}).games || {}, r = parseFloat(g.rating); if (r && (!best || r > best.r)) best = { r, n: p.player.name, t: t.team.name }; }
+  if (best) P.push("## ⭐ Maçın oyuncusu", "**" + best.n + "** (" + best.t + ") – reyting **" + best.r.toFixed(1) + "**");
+  const v = f.fixture.venue || {}, inf = [];
+  if (v.name) inf.push("- Stadyum: " + v.name + (v.city ? ", " + v.city : ""));
+  if (f.fixture.referee) inf.push("- Hakem: " + String(f.fixture.referee).replace(/,.*$/, ""));
+  if (inf.length) P.push("## ℹ️ Maç bilgileri", inf.join("\n"));
+  P.push("Kadrolar, canlı anlatım ve tüm detaylar ScoreAtlas maç sayfasında.");
+  return { t: title.slice(0, 160), b: P.join("\n\n").slice(0, 6000) };
+}
+const mrWant = f => f.league.id === 203 || ([2, 3, 848].includes(f.league.id) && (XBIG.has(f.teams.home.id) || XBIG.has(f.teams.away.id) || f.teams.home.id === 564 || f.teams.away.id === 564));
+async function mrPublish(env, f) {
+  const o = mrText(f), ts = f.fixture.timestamp * 1000 + 115 * 60000;
+  const r = await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-op", { method: "POST", body: JSON.stringify({ a: "new", t: o.t, b: o.b, lg: f.league.id === 203 ? "sl" : "eu", l: "tr", au: 1, ts: Math.min(ts, Date.now()) }) });
+  return r.ok;
+}
+async function mrStep(env, date) {
+  if (!env.CHAT || !env.API_KEY) return { n: 0 };
+  if (!date) { const mi = new Date().getUTCMinutes(); if (mi % 5 !== 1 || !bgOk()) return { n: 0 }; }
+  const D = (await ffKv(env, "mr")) || {}, now = Date.now(); let n = 0, ch = false;
+  for (const k of Object.keys(D)) if (now - D[k] > 10 * 864e5) { delete D[k]; ch = true; }
+  const days = date ? [date] : [xDay(), new Date(now - 21 * 36e5).toISOString().slice(0, 10)].filter((x, i, A) => A.indexOf(x) === i);
+  for (const day of days) {
+    let L = []; try { L = await apiJ("/fixtures?date=" + day + "&timezone=Europe/Istanbul", env); } catch (e) { continue; }
+    for (const f of L || []) {
+      if (n >= (date ? 12 : 2)) break;
+      const id = f.fixture.id; if (D[id] || !mrWant(f) || !/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue;
+      if (!date && now - f.fixture.timestamp * 1000 > 30 * 36e5) continue;
+      if (now - f.fixture.timestamp * 1000 < 118 * 60000) continue; // statistieken even laten bijwerken
+      let d = f; try { d = (await apiJ("/fixtures?id=" + id, env))[0] || f; } catch (e) {}
+      if (await mrPublish(env, d)) { D[id] = now; ch = true; n++; }
+    }
+  }
+  if (ch) await ffKv(env, "mr", D);
+  return { n };
+}
 async function xAuto(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
   const mi = new Date().getUTCMinutes(); if (mi % 3 !== 0 || mi % 20 < 3) return;
@@ -397,7 +461,7 @@ async function xAuto(env) {
     if (sent < 2) {
       let N = []; try { N = await (await env.CHAT.get(env.CHAT.idFromName("__news")).fetch("https://chat/nw-list")).json(); } catch (e) {}
       for (const x of (Array.isArray(N) ? N : [])) {
-        const k = "nw" + (x.id || x.ts); if (P[k]) continue;
+        const k = "nw" + (x.id || x.ts); if (P[k]) continue; if (x.au) { await note(k); continue; }
         if (!x.ts || now - x.ts > 2 * 36e5) { await note(k); continue; } // oude berichten niet alsnog tweeten
         const ti = String(x.t || "").replace(/^\s*Başlık\s*:\s*/i, "").trim(), body = String(x.b || "").replace(/^\s*(Metin)\s*:\s*/i, "").replace(/\*\*/g, "").replace(/\n+/g, " ").trim();
         let tx = "📰 " + ti + "\n\n", rest = 280 - tx.length - 16; let sn2 = body.slice(0, Math.max(0, rest)); if (body.length > sn2.length) sn2 = sn2.replace(/\s+\S*$/, "") + "…";
@@ -664,7 +728,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -1454,7 +1518,7 @@ Chat.prototype.nw = async function (path, req, J) {
     const t = clean(b.t, 160), body = clean(b.b, 6000);
     if (t.length < 3 || body.length < 10) return J({ error: "Titel en tekst verplicht" }, 400);
     const o = { t, b: body, lg: LGS.includes(b.lg) ? b.lg : "gen", l: LNS.includes(b.l) ? b.l : "all", img: /^[a-z0-9]{8,20}$/.test(b.img || "") ? b.img : "" };
-    if (b.a === "new") { L.push({ id: crypto.randomUUID().slice(0, 8), ts: Date.now(), ...o }); if (L.length > 300) L = L.slice(-300); }
+    if (b.a === "new") { const nt = b.au && +b.ts > 0 && +b.ts <= Date.now() ? +b.ts : Date.now(); L.push({ id: crypto.randomUUID().slice(0, 8), ts: nt, ...o, ...(b.au ? { au: 1 } : {}) }); L.sort((x, y) => x.ts - y.ts); if (L.length > 300) L = L.slice(-300); }
     else { const x = L.find(z => z.id === b.id); if (!x) return J({ error: "Niet gevonden" }, 404); Object.assign(x, o, { up: Date.now() }); }
     await st.put("n", L); return J({ ok: 1 });
   }
