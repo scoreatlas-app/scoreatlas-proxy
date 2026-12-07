@@ -324,6 +324,7 @@ async function xRoute(u, env) {
 // ---- Automatische tweets (Turks): uitslag na elke wedstrijd, opstellingen ~1 uur vooraf (grote wedstrijden), nachtoverzicht.
 const XLG = { 203: ["Süper Lig", "#SüperLig"], 2: ["Şampiyonlar Ligi", "#ŞampiyonlarLigi"], 3: ["Avrupa Ligi", "#AvrupaLigi"], 848: ["Konferans Ligi", "#KonferansLigi"] };
 const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
+const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLiga"], 135: ["Serie A", "#SerieA"], 78: ["Bundesliga", "#Bundesliga"], 61: ["Ligue 1", "#Ligue1"] }; // alleen voor rustige dagen
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 const xDay = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10); // Istanbul-datum
@@ -345,7 +346,7 @@ function xGoals(f) {
   return R;
 }
 function xFT(f) {
-  const L = XLG[f.league.id], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime;
+  const L = XLG[f.league.id] || QLG[f.league.id] || [f.league.name, "#" + String(f.league.name || "").replace(/\W/g, "")], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime;
   const pen = f.score && f.score.penalty && f.score.penalty.home != null ? " (pen. " + f.score.penalty.home + "-" + f.score.penalty.away + ")" : "";
   const lines = ["🏁 MAÇ SONUCU | " + L[0], "", h + " " + f.goals.home + "-" + f.goals.away + " " + a + pen];
   if (ht && ht.home != null) lines.push("İlk yarı: " + ht.home + "-" + ht.away);
@@ -462,6 +463,21 @@ async function xAuto(env) {
       const lu = await apiJ("/fixtures/lineups?fixture=" + id, env); if (!lu || lu.length < 2 || !(lu[0].startXI || []).length) continue;
       const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} }
       await note("lu" + id); sent++;
+    }
+    // 2a) rustige dag (geen Süper Lig/Europees duel): max 2 uitslagtweets uit de top-5 competities, zonder link (goedkoop)
+    if (sent < 2 && !mine.length) {
+      const hr = new Date(now + 3 * 36e5).getUTCHours(), slot = hr >= 22 ? 2 : hr >= 18 ? 1 : 0; // ~18:00 en ~22:00 TSİ
+      for (let q = 1; q <= slot && sent < 2; q++) {
+        const kq = "qd" + day + "-" + q; if (P[kq]) continue;
+        const TOPC = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 505, 489, 496, 492, 497, 85, 81]);
+        const C = L.filter(f => QLG[f.league.id] && /^(FT|AET|PEN)$/.test(f.fixture.status.short) && !P["qf" + f.fixture.id])
+          .map(f => ({ f, s: (TOPC.has(f.teams.home.id) ? 5 : 0) + (TOPC.has(f.teams.away.id) ? 5 : 0) + (f.goals.home | 0) + (f.goals.away | 0) + (now - f.fixture.timestamp * 1000 < 4 * 36e5 ? 2 : 0) }))
+          .sort((x, y) => y.s - x.s);
+        if (!C.length) break;
+        const f0 = C[0].f; let d = f0; try { d = (await apiJ("/fixtures?id=" + f0.fixture.id, env))[0] || f0; } catch (e) {}
+        try { await xPost(env, xFT(d)); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "quiet " + String(e.message).slice(0, 200) }); }
+        await note(kq); await note("qf" + f0.fixture.id);
+      }
     }
     // 2b) nieuw bericht uit het haberpaneel: titel + begin als tweet (max 1 per stap)
     if (sent < 2) {
