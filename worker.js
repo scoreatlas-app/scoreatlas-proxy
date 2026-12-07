@@ -556,7 +556,7 @@ async function xAuto(env) {
           const ll = []; for (const nm of ["2. Lig", "3. Lig"]) { const g = fin.filter(f => XLO[f.league.id][0] === nm); if (!g.length) continue; ll.push("", "🇹🇷 " + nm); for (const f of g) ll.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name); }
           const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
           let rem = ll, last = null, n = 0;
-          while (rem.length && n < 4) { const hd = n ? "🔁 Devamı:" : "📊 ALT LİGLER · GÜNÜN SONUÇLARI | " + dl.getUTCDate() + " " + AY[dl.getUTCMonth()]; const t = xFit([hd, ...rem], n ? 270 : 255) + (n ? "" : ""); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1);
+          while (rem.length && n < 6) { const hd = n ? "🔁 Devamı:" : "📊 ALT LİGLER · GÜNÜN SONUÇLARI | " + dl.getUTCDate() + " " + AY[dl.getUTCMonth()]; const t = xFit([hd, ...rem], n ? 270 : 255) + (n ? "" : ""); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1);
             try { const rr = await xPost(env, n ? t : t + (rem.length ? "" : "\n\n#2Lig #3Lig"), last || undefined); if (rr && rr.id) last = rr.id; if (!n) sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "alt " + String(e.message).slice(0, 200) }); break; } n++; }
           await note(kl);
         } else if (hr >= 23) await note(kl);
