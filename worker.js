@@ -83,9 +83,9 @@ async function hlSearch(qs) {
 async function hlFind2(q) {
   const hs = [...(HLC[q.lid] || []), HLT[q.hid], HLT[q.aid]].filter(Boolean), ok = new Map();
   await Promise.all(hs.map(async h => { try { const id = await hlChan(h); if (id) ok.set(id, h); } catch (e) {} })); // parallel = veel sneller
-  const out = [], tr = [203, 204, 205, 206].includes(q.lid), mAge = q.ts ? Date.now() - q.ts : 0;
+  const out = [], tr = [203, 204, 205, 206].includes(q.lid), old = q.ts && Date.now() - q.ts > 30 * 864e5, mAge = q.ts && !old ? Date.now() - q.ts : 0;
   const LW = { NL: "samenvatting", BE: "samenvatting", DE: "zusammenfassung", AT: "zusammenfassung", CH: "zusammenfassung", ES: "resumen", IT: "sintesi", FR: "résumé", PT: "resumo", TR: "özet" }[q.cc || ""];
-  const qs = [q.h + " " + q.a + (tr ? " özet" : " highlights")]; if (tr) qs.push(q.h + " " + q.a + " highlights"); else if (LW && LW !== "özet") qs.push(q.h + " " + q.a + " " + LW);
+  const qs = [q.h + " " + q.a + (tr ? " özet" : " highlights") + (old ? " " + new Date(q.ts).getUTCFullYear() : "")]; if (tr) qs.push(q.h + " " + q.a + " highlights"); else if (LW && LW !== "özet") qs.push(q.h + " " + q.a + " " + LW);
   const RS = await Promise.all(qs.map(s0 => hlSearch(s0).catch(() => []))); // zoekopdrachten tegelijk
   for (const L of RS) {
     for (const e of L) {
@@ -1076,7 +1076,9 @@ export default {
         if (!d && x.cid) { try { const f = await hlFeed(x.cid); const e = f.v.find(z => z.v === x.v); if (e) d = e.p; } catch (e) {} }
         const ssn = /\b20\d\d\b/.test(x.t); // hlYr heeft een verkeerd jaar al afgewezen
         if (q.ts && !d && !ssn) { LOG.push([x.c, "geen datum"]); continue; }
-        if (q.ts && d && (d < q.ts - 2 * 3600e3 || d > q.ts + 5 * 86400e3)) { LOG.push([x.c, "oude datum"]); continue; }
+        const oldM = q.ts && Date.now() - q.ts > 30 * 864e5, scT = q.gh != null && /(?:^|[^\d])(\d{1,2})\s*[-–:]\s*(\d{1,2})(?![\d])/.test(String(x.t).replace(/\b(19|20)\d\d\s*[\/-]\s*\d{2,4}\b/g, " "));
+        if (oldM) { if (!scT && !ssn) { LOG.push([x.c, "oud duel zonder uitslag/jaar"]); continue; } if (d && d < q.ts - 2 * 3600e3) { LOG.push([x.c, "voor de wedstrijd"]); continue; } }
+        else if (q.ts && d && (d < q.ts - 2 * 3600e3 || d > q.ts + 5 * 86400e3)) { LOG.push([x.c, "oude datum"]); continue; }
         if (a.emb) { pick = x; break; } if (!alt) alt = { ...x, ne: 1 };
       }
       pick = pick || alt;
