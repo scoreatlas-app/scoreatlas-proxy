@@ -300,6 +300,7 @@ async function xRoute(u, env) {
     return page("X hesabı ScoreAtlas'a bağlandı ✅<br>Bu sayfayı kapatabilirsiniz.", "🎉");
   }
   if (!ok) return new Response("forbidden", { status: 403 });
+  if (u.pathname === "/x/ref") { const l = +u.searchParams.get("l"), k = RL.indexOf(l); if (k < 0) return new Response('{"error":"l"}', { status: 400 }); await refJob(env, k); return new Response('{"ok":1}', { headers: { "content-type": "application/json" } }); }
   if (u.pathname === "/x/mr") { const d = u.searchParams.get("d") || ""; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return new Response('{"error":"d"}', { status: 400 }); return new Response(JSON.stringify(await mrStep(env, d)), { headers: { "content-type": "application/json" } }); }
   if (u.pathname === "/x/status") {
     try { const at = await xToken(env); const r = await fetch("https://api.x.com/2/users/me", { headers: { authorization: "Bearer " + at } }); const j = await r.json(); return new Response(JSON.stringify({ linked: true, user: j.data && j.data.username, cfg: await ffKv(env, "xcfg"), err: await ffKv(env, "xerr"), sent: Object.keys((await ffKv(env, "xp")) || {}).length }), { headers: H }); }
@@ -813,9 +814,11 @@ async function refJob(env, k) {
   const o = {}, name = fx[0].league.country + " · " + fx[0].league.name;
   const proc = d => d.forEach(f => {
     const n = f.fixture.referee; if (!n) return;
-    const q = o[n] = o[n] || { m: 0, y: 0, r: 0, f: 0, fc: 0, p: 0, g: 0, fi: "9999", la: "0" }, dt = f.fixture.date.slice(0, 10);
+    const q = o[n] = o[n] || { m: 0, y: 0, r: 0, f: 0, fc: 0, p: 0, g: 0, fi: "9999", la: "0", ml: [] }, dt = f.fixture.date.slice(0, 10);
     q.m++; q.g += (f.goals.home || 0) + (f.goals.away || 0); if (dt < q.fi) q.fi = dt; if (dt > q.la) q.la = dt;
-    (f.events || []).forEach(e => { const dd = String(e.detail || ""); if (e.type == "Card") { if (/second yellow|red/i.test(dd)) q.r++; else if (/yellow/i.test(dd)) q.y++; } else if (e.type == "Goal" && /^penalty/i.test(dd) || /missed penalty/i.test(dd)) q.p++; });
+    let my = 0, mr = 0, mp = 0;
+    (f.events || []).forEach(e => { const dd = String(e.detail || ""); if (e.type == "Card") { if (/second yellow|red/i.test(dd)) { q.r++; mr++; } else if (/yellow/i.test(dd)) { q.y++; my++; } } else if (e.type == "Goal" && /^penalty/i.test(dd) || /missed penalty/i.test(dd)) { q.p++; mp++; } });
+    q.ml.push([f.fixture.id, dt, f.teams.home.name, f.teams.away.name, f.goals.home, f.goals.away, my, mr, mp]); // wedstrijdlijst voor het scheidsrechtersprofiel
     let fl = 0, ok = false; (f.statistics || []).forEach(z => { const v = (z.statistics || []).find(t => t.type == "Fouls"); if (v && v.value != null) { fl += +v.value || 0; ok = true; } });
     if (ok) { q.f += fl; q.fc++; }
   });
@@ -823,6 +826,7 @@ async function refJob(env, k) {
   const work = async () => { while (ch.length) { const c = ch.shift(); try { proc(await apiJ("/fixtures?ids=" + c.map(f => f.fixture.id).join("-"), env)); } catch (e) {} } };
   await Promise.all([work(), work(), work(), work(), work()]);
   if (!Object.keys(o).length) return;
+  Object.values(o).forEach(q => { q.ml.sort((a, b) => a[1] < b[1] ? 1 : -1); q.ml = q.ml.slice(0, 60); });
   const stub = env.CHAT.get(env.CHAT.idFromName("__refs"));
   await stub.fetch("https://chat/rput", { method: "POST", body: JSON.stringify({ id, n: name, s: season, t: Date.now(), rows: o }) });
 }
