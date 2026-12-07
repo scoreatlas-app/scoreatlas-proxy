@@ -353,6 +353,12 @@ function xFT(f) {
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + G[f.teams.home.id].join(", "));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
   const tags = L[1] + " " + xTag(h) + " " + xTag(a);
+  const big = [f.teams.home.id, f.teams.away.id].some(t => XBIG.has(t) || t === 564);
+  if (big) { // grote wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
+    const ln = "📊 Tüm detaylar: https://scoreatlas.org/?m=" + f.fixture.id;
+    const body2 = xFit(lines, 270 - tags.length - 40);
+    return body2 + "\n\n" + ln + "\n" + tags;
+  }
   const cta = "🔔 Sonuçlar ilk burada: takip et!";
   const body = xFit(lines, 270 - tags.length - cta.length - 4);
   const out = body + "\n\n" + tags + "\n" + cta;
