@@ -329,6 +329,8 @@ async function xRoute(u, env) {
 }
 
 // ---- Automatische tweets (Turks): uitslag na elke wedstrijd, opstellingen ~1 uur vooraf (grote wedstrijden), nachtoverzicht.
+// alt ligler: alleen goals van clubs met een grote achterban
+const XLOFAN = /(Ankaragücü|Ankaragucu|Adana Demir|Altay|Karşıyaka|Karsiyaka|Eskişehir|Eskisehir|Denizli|Elazığ|Elazig|Malatya|Mersin|Orduspor|Giresun|Manisa|Adanaspor|Hatayspor|Gaziantepspor|Şanlıurfa|Sanliurfa|Diyarbekir|Amedspor|Kahramanmaraş|Kahramanmaras|Kayserispor|Konyaspor|Sivasspor|Bursaspor|Sakaryaspor|Kırşehir|Bucaspor|Zonguldak|Kastamonu|Tokat|Çorum|Corum|Samsunspor|Erzurum|Trabzon|Rizespor|Cizre|Mazıdağ|Mazidag|Batman|Siirt|Bitlis|Muşspor|Musspor|Ağrı|Agri|Iğdır|Igdir|Kars)/i;
 const XLO = { 205: ["2. Lig", "#2Lig"], 552: ["3. Lig", "#3Lig"], 553: ["3. Lig", "#3Lig"], 554: ["3. Lig", "#3Lig"] }; // alt ligler: alleen goals + dagoverzicht
 const XLG = { 203: ["Süper Lig", "#SüperLig"], 2: ["Şampiyonlar Ligi", "#ŞampiyonlarLigi"], 3: ["Avrupa Ligi", "#AvrupaLigi"], 848: ["Konferans Ligi", "#KonferansLigi"] };
 const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
@@ -641,7 +643,7 @@ async function xGoalStep(env) {
   }
   for (const f of L) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
-    const lo = !!XLO[f.league.id], big = lo || XLG[f.league.id] && (f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || (f.league.id === 2 && (XGIANT.has(f.teams.home.id) || XGIANT.has(f.teams.away.id))));
+    const lo = !!XLO[f.league.id], big = (lo && (XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || ""))) || XLG[f.league.id] && (f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || (f.league.id === 2 && (XGIANT.has(f.teams.home.id) || XGIANT.has(f.teams.away.id))));
     if (!big) continue;
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
