@@ -283,6 +283,8 @@ async function xMedia(env, url) {
 }
 // Geplande tweets met afbeelding (op verzoek van de eigenaar). at = UTC-tijd.
 const XSCHED = [
+  { k: "fixgs1", at: Date.UTC(2026, 11, 8, 22, 5), text: "⚽ Galatasaray tekrar üstünlüğü aldı.\n\n49. dakikada Barış Alper Yılmaz topu filelere gönderdi.\n\nAEK Athens FC 1-2 Galatasaray\n#ŞampiyonlarLigi #AEKAthensFC #Galatasaray" },
+  { k: "fixgs2", at: Date.UTC(2026, 11, 8, 22, 6), text: "⚽ AEK Athens FC beraberlik golünü buldu.\n\n90+2. dakikada Zini topu filelere gönderdi.\n\nAEK Athens FC 3-3 Galatasaray\n#ŞampiyonlarLigi #AEKAthensFC #Galatasaray" },
   { k: "salt1", at: Date.UTC(2026, 11, 8, 10, 15), img: "https://scoreatlas.org/img/alt-ligler.jpg", text: "ScoreAtlas'ta artık alt ligler de var! 🇹🇷\n\nSüper Lig'den 3. Lig'e kadar bütün Türk liglerinin canlı skorları, golleri, maç özetleri, puan durumu ve kadroları tek yerde. Reklamsız ve ücretsiz.\n\n👉 scoreatlas.org", fb: "ScoreAtlas'ta artık alt ligler de var! 🇹🇷\n\nSüper Lig'den 3. Lig'e kadar bütün Türk liglerinin canlı skorları, golleri, maç özetleri, puan durumu ve kadroları tek yerde. Reklamsız ve ücretsiz.\n\n👉 scoreatlas.org" },
   { k: "slb0812", at: Date.UTC(2026, 11, 8, 14, 0), img: "https://scoreatlas.org/img/sl-bulten-8-aralik.jpg", text: "Şampiyonlar Ligi'nde 6. hafta bu akşam başlıyor! ⭐\n\n20:45'te 2 maç, 23:00'te 7 maç var. Gecenin öne çıkanları Barcelona – Man City ve Aston Villa – PSG. Galatasaray da Atina'da AEK deplasmanında. 🇹🇷\n\nBütün maçları canlı takip et: scoreatlas.org", fb: "Şampiyonlar Ligi'nde 6. hafta bu akşam başlıyor! ⭐\n\n20:45'te 2 maç, 23:00'te 7 maç var. Gecenin öne çıkanları Barcelona – Man City ve Aston Villa – PSG. Galatasaray da Atina'da AEK deplasmanında. 🇹🇷\n\nBütün maçları canlı takip et: scoreatlas.org" },
   { k: "saekgs", at: Date.UTC(2026, 11, 8, 15, 0), img: "https://scoreatlas.org/img/aek-gs-mac-gunu.jpg", text: "Bu akşam Atina'da Galatasaray sahnede! 🇹🇷\n\nAEK – Galatasaray\n⏰ 23:00 TSİ\n⭐ Şampiyonlar Ligi, 6. hafta\n\nİki takım ilk kez karşılaşıyor. Galatasaray kazanırsa 6 maçta 12 puanla kulüp rekoru kıracak.", fb: "Bu akşam Atina'da Galatasaray sahnede! 🇹🇷\n\nAEK – Galatasaray\n⏰ 23:00 TSİ\n⭐ Şampiyonlar Ligi, 6. hafta\n\nİki takım ilk kez karşılaşıyor. Galatasaray kazanırsa 6 maçta 12 puanla kulüp rekoru kıracak." },
@@ -293,7 +295,7 @@ async function xSched(env) {
   const D = (await ffKv(env, "xsd")) || {};
   for (const x of due) { const st = D[x.k] || { n: 0 }; if (st.ok || st.n >= 5) continue; st.n++; D[x.k] = st; await ffKv(env, "xsd", D);
     if (st.n >= 4 && x.fb) { try { const r = await xPost(env, x.fb); st.ok = (r && r.id) || 1; st.fb = 1; } catch (e) { st.e = String(e.message).slice(0, 300); } D[x.k] = st; await ffKv(env, "xsd", D); continue; } // görsel 3x mislukt: zonder görsel plaatsen
-    try { const mid = await xMedia(env, x.img), r = await xPost(env, x.text, null, [mid]); st.ok = (r && r.id) || 1; } catch (e) { st.e = String(e.message).slice(0, 300); await ffKv(env, "xerr", { t: now, e: "sched " + st.e }); }
+    try { const mid = x.img ? await xMedia(env, x.img) : null, r = await xPost(env, x.text, null, mid ? [mid] : null); st.ok = (r && r.id) || 1; } catch (e) { st.e = String(e.message).slice(0, 300); await ffKv(env, "xerr", { t: now, e: "sched " + st.e }); }
     D[x.k] = st; await ffKv(env, "xsd", D); }
 }
 async function xPost(env, text, reply, media) {
@@ -700,10 +702,14 @@ async function xGoalStep(env) {
     if (prev === key) { S[id] = o; ch = true; continue; }
     const [ph, pa] = prev.split("-").map(Number);
     if (hg + ag > ph + pa && sent >= 5) { o.k = prev; S[id] = o; ch = true; continue; } // te veel tegelijk: volgende minuut alsnog
-    o.k = key; S[id] = o; ch = true;
-    if (hg + ag <= ph + pa) continue; // afgekeurd (VAR)
     const sc = hg > ph ? f.teams.home : f.teams.away;
-    const G = (f.events || []).filter(e => e.type === "Goal" && !/Missed/i.test(e.detail || "")).pop();
+    // Juiste doelpuntmaker: alleen het goal-event van de scorende ploeg dat bij deze stand hoort. Nog niet binnen? Tot 4 min wachten (nooit een oudere maker noemen).
+    const GL = (f.events || []).filter(e => e.type === "Goal" && !/Missed/i.test(e.detail || ""));
+    let G = GL.length >= hg + ag ? GL[hg + ag - 1] : null;
+    if (G && !/Own/i.test(G.detail || "") && G.team && G.team.id !== sc.id) G = null;
+    if (hg + ag > ph + pa && !G) { o.w = o.w || Date.now(); if (Date.now() - o.w < 240000) { S[id] = o; ch = true; continue; } }
+    o.k = key; o.w = 0; S[id] = o; ch = true;
+    if (hg + ag <= ph + pa) continue; // afgekeurd (VAR)
     const m = G ? (G.time.elapsed + (G.time.extra ? "+" + G.time.extra : "") + "'") : ((f.fixture.status.elapsed || "") + "'");
     const who = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") + (/Own/i.test(G.detail || "") ? " (k.k.)" : /Penalty/i.test(G.detail || "") ? " (p)" : "") : "";
     const L2 = XLG[f.league.id] || XLO[f.league.id];
