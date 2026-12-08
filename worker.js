@@ -274,14 +274,31 @@ async function xToken(env) {
   const n = await xTokReq(env, { grant_type: "refresh_token", refresh_token: t.rt }); if (!n.rt) n.rt = t.rt;
   await ffKv(env, "xtok", n); return n.at;
 }
-async function xPost(env, text, reply) {
-  const at = await xToken(env), body = { text: String(text).slice(0, 4000) }; if (reply) body.reply = { in_reply_to_tweet_id: String(reply) };
+async function xMedia(env, url) {
+  const at = await xToken(env), im = await fetch(url, { cf: { cacheTtl: 60 } }); if (!im.ok) throw new Error("img " + im.status);
+  const ty = im.headers.get("content-type") || "image/jpeg", buf = await im.arrayBuffer(), fd = new FormData();
+  fd.append("media", new Blob([buf], { type: ty }), "img." + (/png/.test(ty) ? "png" : "jpg")); fd.append("media_category", "tweet_image"); fd.append("media_type", ty);
+  const r = await fetch("https://api.x.com/2/media/upload", { method: "POST", headers: { authorization: "Bearer " + at }, body: fd });
+  const j = await r.json().catch(() => ({})); const id = (j.data && j.data.id) || j.media_id_string; if (!r.ok || !id) throw new Error("media " + r.status + " " + JSON.stringify(j).slice(0, 200)); return String(id);
+}
+// Geplande tweets met afbeelding (op verzoek van de eigenaar). at = UTC-tijd.
+const XSCHED = [{ k: "s3lig16", at: Date.UTC(2026, 11, 8, 10, 30), img: "https://scoreatlas.org/img/3lig-16hafta.jpg", text: "Bu hafta sonu 3. Lig'de 12 maç ekranda. 📺\n\nEskişehirspor, Altay, Karşıyaka, Orduspor ve Adanaspor da yayında olanlar arasında. Hangi maç saat kaçta, hangi kanalda, hepsi görselde.\n\nCanlı skor ve goller için: scoreatlas.org\n\n#3Lig" }];
+async function xSched(env) {
+  if (!env.X_CLIENT_ID) return; const now = Date.now(), due = XSCHED.filter(x => now >= x.at && now - x.at < 3 * 36e5); if (!due.length) return;
+  const D = (await ffKv(env, "xsd")) || {};
+  for (const x of due) { const st = D[x.k] || { n: 0 }; if (st.ok || st.n >= 4) continue; st.n++; D[x.k] = st; await ffKv(env, "xsd", D);
+    try { const mid = await xMedia(env, x.img), r = await xPost(env, x.text, null, [mid]); st.ok = (r && r.id) || 1; } catch (e) { st.e = String(e.message).slice(0, 300); await ffKv(env, "xerr", { t: now, e: "sched " + st.e }); }
+    D[x.k] = st; await ffKv(env, "xsd", D); }
+}
+async function xPost(env, text, reply, media) {
+  const at = await xToken(env), body = { text: String(text).slice(0, 4000) }; if (reply) body.reply = { in_reply_to_tweet_id: String(reply) }; if (media && media.length) body.media = { media_ids: media.map(String) };
   const r = await fetch("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: "Bearer " + at, "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("post " + r.status + " " + JSON.stringify(j).slice(0, 200)); return j.data || j;
 }
 async function xRoute(u, env) {
   const H = { "content-type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, key = u.searchParams.get("k") || "";
   const ok = env.X_BOT_KEY && key === env.X_BOT_KEY;
+  if (u.pathname === "/x/ss") { const D = (await ffKv(env, "xsd")) || {}, o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; return new Response(JSON.stringify(o), { headers: H }); }
   if (!env.X_CLIENT_ID || !env.X_CLIENT_SECRET) return new Response(JSON.stringify({ err: "X_CLIENT_ID/X_CLIENT_SECRET ontbreken" }), { headers: H });
   if (u.pathname === "/x/login") {
     if (!ok) return new Response("forbidden", { status: 403 });
@@ -946,7 +963,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
