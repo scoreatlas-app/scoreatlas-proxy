@@ -1366,7 +1366,9 @@ export default {
       const fr = await fetchFresh(3);
       res = !fr.ok && res ? res : fr.r; // mislukt (bv. minuutlimiet) maar er is een ouder antwoord: dat tonen
     }
-    const out = new Response(res.body, res);
+    let out = new Response(res.body, res);
+    // Lopende wedstrijd: doelpunten/kaarten/stand direct uit de live-stroom (max ~5 s oud) i.p.v. een tot 2 min oude cache
+    { const lm = res.headers.get("x-fin") !== "1" && /^\/fixtures(?:\?id=|\/events\?fixture=)(\d+)$/.exec(path); if (lm && env.LIVE) { try { const lf = await liveFx(env, +lm[1]); if (lf) { const j = JSON.parse(await out.clone().text()); if (path.includes("/events")) { if (Array.isArray(lf.events) && lf.events.length >= (j.response || []).length) { j.response = lf.events; j.results = lf.events.length; } } else { const f = (j.response || [])[0]; if (f) { f.goals = lf.goals; f.score = lf.score; f.fixture.status = lf.fixture.status; if (Array.isArray(lf.events) && lf.events.length >= (f.events || []).length) f.events = lf.events; } } out = new Response(JSON.stringify(j), { status: out.status, headers: out.headers }); } } catch (e) {} } }
     // Definitief afgelopen (x-fin, 3+ uur na aftrap): browser mag het 1 uur bewaren = geen nieuw verzoek bij terugkeren. Al het andere (live) blijft no-store.
     out.headers.set("Cache-Control", (out.headers.get("x-fin") === "1" || ttl(path) >= 86400) && !/live=/.test(path) ? "public, max-age=3600" : "no-store"); // ook vaste gegevens (teams, competities, landen, stadions, trainers, oude seizoenen; server bewaart die 1+ dag) mag de browser 1 uur bewaren
     out.headers.delete("x-fin");
@@ -1502,6 +1504,12 @@ Chat.prototype.am = async function (req, ip, J) {
   return J({ error: "Bad request" }, 400);
 };
 
+// Laatste live=all van de Live-DO (max 20 s oud), per isolate 2 s onthouden; geeft de wedstrijd terug als die nu live is
+let LVC = { t: 0, m: null };
+async function liveFx(env, id) {
+  if (Date.now() - LVC.t > 2000) { LVC = { t: Date.now(), m: null }; try { const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last"); const lj = await lr.json(); if (lj.t && Date.now() - lj.t < 20000 && lj.txt) { const m = new Map(); for (const f of JSON.parse(lj.txt).response || []) m.set(f.fixture.id, f); LVC.m = m; } } catch (e) {} }
+  return LVC.m ? LVC.m.get(id) || null : null;
+}
 // ---- Live push: 1 Durable Object haalt live=all op (zolang er bezoekers zijn) en stuurt alleen veranderingen via SSE ----
 // Variabele (optioneel): LIVE_MS = interval in ms (standaard 5000). Past zichzelf aan als het dagquotum van API-Football bijna op is.
 export class Live {
