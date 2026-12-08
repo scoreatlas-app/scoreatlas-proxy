@@ -395,7 +395,7 @@ function xFT(f) {
   const L = XLG[f.league.id] || QLG[f.league.id] || [f.league.name, "#" + String(f.league.name || "").replace(/\W/g, "")], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime;
   const pen = f.score && f.score.penalty && f.score.penalty.home != null ? " (pen. " + f.score.penalty.home + "-" + f.score.penalty.away + ")" : "";
   const gh = f.goals.home | 0, ga = f.goals.away | 0, sd = f.fixture.id, w = gh > ga ? f.teams.home : ga > gh ? f.teams.away : null, ls = w ? (w === f.teams.home ? a : h) : "", eu = [2, 3, 848].includes(f.league.id);
-  const trw = w && (XBIG.has(w.id) || /^(Başakşehir|Istanbul Basaksehir|Samsunspor|Göztepe|Goztepe|Konyaspor|Kasımpaşa|Kasimpasa|Sivasspor|Antalyaspor|Alanyaspor|Kayserispor|Rizespor|Gaziantep|Eyüpspor|Kocaelispor|Amed)/i.test(w.name || ""));
+  const trw = w && (w.id === 611 || w.id === 549 || w.id === 998 || /^(Fenerbah[çc]e|Be[şs]ikta[şs]|Trabzonspor)/i.test(w.name || "")); // alleen eigen favorieten uitbundig
   const lead = !w ? pk([h + " ile " + a + " berabere kaldı.", h + " ve " + a + " puanları paylaştı.", "Kazanan çıkmadı: " + h + " ile " + a + " yenişemedi."], sd)
     : w.id === 611 ? pk(["Fenerbahçe kazandı! 💛💙", "3 puan Fenerbahçe'nin! 💛💙", "Fenerbahçe sahadan galip ayrıldı 💛💙"], sd)
     : eu && trw ? pk([w.name + " Avrupa'da kazandı! 🇹🇷", "Avrupa'da " + w.name + " güldü! 🇹🇷"], sd)
@@ -707,7 +707,7 @@ async function xGoalStep(env) {
     const m = G ? (G.time.elapsed + (G.time.extra ? "+" + G.time.extra : "") + "'") : ((f.fixture.status.elapsed || "") + "'");
     const who = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") + (/Own/i.test(G.detail || "") ? " (k.k.)" : /Penalty/i.test(G.detail || "") ? " (p)" : "") : "";
     const L2 = XLG[f.league.id] || XLO[f.league.id];
-    const fb = sc.id === 611, eu = [2, 3, 848].includes(f.league.id), trc = XBIG.has(sc.id) || /^(Başakşehir|Istanbul Basaksehir|Samsunspor|Göztepe|Goztepe|Konyaspor|Kasımpaşa|Kasimpasa|Sivasspor|Antalyaspor|Alanyaspor|Kayserispor|Rizespor|Gaziantep|Eyüpspor|Kocaelispor|Amed)/i.test(sc.name || "");
+    const fb = sc.id === 611, eu = [2, 3, 848].includes(f.league.id), trc = sc.id === 549 || sc.id === 998 || /^(Be[şs]ikta[şs]|Trabzonspor)/i.test(sc.name || "");
     const me = sc.id === f.teams.home.id ? hg : ag, ot = sc.id === f.teams.home.id ? ag : hg, sd = id + hg * 7 + ag * 13, nm = sc.name;
     const stt = me === ot ? pk([nm + " eşitliği yakaladı", nm + " skoru dengeledi", nm + " beraberlik golünü buldu"], sd) : me === ot + 1 && me + ot === 1 ? pk([nm + " öne geçti", nm + " skoru açtı", "İlk gol " + nm + " tarafından"], sd) : me === ot + 1 ? pk([nm + " yeniden öne geçti", nm + " tekrar üstünlüğü aldı"], sd) : me > ot ? pk([nm + " farkı açtı", nm + " farkı " + (me - ot) + " gole çıkardı"], sd) : pk([nm + " farkı azalttı", nm + " maça tutundu", nm + " umutlandı"], sd);
     const og = G && /Own/i.test(G.detail || ""), pen = G && /Penalty/i.test(G.detail || ""), wn = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") : "";
