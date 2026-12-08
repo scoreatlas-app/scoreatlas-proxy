@@ -283,6 +283,7 @@ async function xMedia(env, url) {
 }
 // Geplande tweets met afbeelding (op verzoek van de eigenaar). at = UTC-tijd.
 const XSCHED = [
+  { k: "okanqt", at: Date.UTC(2026, 11, 8, 23, 16), text: "🎙️ Okan Buruk, AEK maçının ardından yayıncı kuruluşa konuştu:\n\n\"Şampiyonlar Ligi'nde miyiz, köy liginde miyiz belli değil. Yukarıda saldırıyorlar, aşağıda saldırıyorlar. Ne var arkasında?\n\nVAR çizgisi çok komik. Teknoloji yok. Sahaya 50 kişi girdi. Umarım cezaları vereceklerdir.\"\n\n#AEKGalatasaray #ŞampiyonlarLigi" },
   { k: "okanatina", at: Date.UTC(2026, 11, 8, 23, 5), img: "https://scoreatlas.org/img/okan-buruk-atina.jpg", text: "Hafif temas, ağır düşüş. 🎬\n\nAtina'da 90+5'te taç atmaya hazırlanan Rota, Okan Buruk'u itti; Buruk yere indi, ortalık karıştı. Rota ve Barış Alper kırmızı gördü.\n\nMourinho'nun burun sıkmasından sonra ikinci perde. Karar tribünlerin. 🍿\n\n#AEKGalatasaray #ŞampiyonlarLigi", fb: "Hafif temas, ağır düşüş. 🎬\n\nAtina'da 90+5'te taç atmaya hazırlanan Rota, Okan Buruk'u itti; Buruk yere indi, ortalık karıştı. Rota ve Barış Alper kırmızı gördü.\n\nMourinho'nun burun sıkmasından sonra ikinci perde. Karar tribünlerin. 🍿\n\n#AEKGalatasaray #ŞampiyonlarLigi" },
   { k: "slsonuc0812", at: Date.UTC(2026, 11, 8, 22, 30), img: "https://scoreatlas.org/img/sl-sonuc-8-aralik.jpg", text: "Şampiyonlar Ligi'nde 6. haftanın ilk gecesi bitti! ⭐\n\nGecenin sürprizi Münih'ten: Slavia Prag, Bayern'i 5-3 yendi. 😮 Barcelona, Man City'yi 2-1 geçti. AEK ile Galatasaray 3-3 berabere kaldı.\n\nTüm sonuçlar görselde 👇\nGoller ve istatistikler: scoreatlas.org\n\n#ŞampiyonlarLigi", fb: "Şampiyonlar Ligi'nde 6. haftanın ilk gecesi bitti! ⭐\n\nGecenin sürprizi Münih'ten: Slavia Prag, Bayern'i 5-3 yendi. 😮 Barcelona, Man City'yi 2-1 geçti. AEK ile Galatasaray 3-3 berabere kaldı.\n\nGoller ve istatistikler: scoreatlas.org\n\n#ŞampiyonlarLigi" },
   { k: "fixgs1", at: Date.UTC(2026, 11, 8, 22, 5), text: "⚽ Galatasaray tekrar üstünlüğü aldı.\n\n49. dakikada Barış Alper Yılmaz topu filelere gönderdi.\n\nAEK Athens FC 1-2 Galatasaray\n#ŞampiyonlarLigi #AEKAthensFC #Galatasaray" },
@@ -657,6 +658,29 @@ async function xAuto(env) {
 }
 
 // ---- Snelle goaltweets voor grote wedstrijden (FB, GS, BJK, TS): elke minuut live-standen vergelijken
+// ---- Maç sonu teknik direktör açıklamaları: AA spor-RSS, alleen koppen "X Teknik Direktörü Y: ..." over FB/GS/BJK/TS, na de wedstrijd ----
+const XQT = /(Fenerbah[çc]e|Galatasaray|Be[şs]ikta[şs]|Trabzonspor)/i;
+const XQPOST = /(maç[ıi]n ardından|maç sonrası|maçtan sonra|karşılaşmanın ardından|mücadelenin ardından|berabere|yendi|mağlup|kaybetti|galibiyet|yenildi)/i;
+const xqDec = t => String(t || "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/<[^>]+>/g, "").trim();
+async function xQuote(env) {
+  if (!env.X_CLIENT_ID) return;
+  const now = Date.now(); let Q = (await ffKv(env, "xq")) || null; if (Q && now - (Q.t || 0) < 180000) return;
+  let xml = ""; try { const r = await fetch("https://www.aa.com.tr/tr/rss/default?cat=spor", { cf: { cacheTtl: 120 }, headers: { "user-agent": "ScoreAtlasBot/1.0 (+https://scoreatlas.org)" } }); if (!r.ok) return; xml = await r.text(); } catch (e) { return; }
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m => { const g = k => { const x = new RegExp("<" + k + "[^>]*>([\\s\\S]*?)<\\/" + k + ">").exec(m[1]); return x ? xqDec(x[1]) : ""; }; return { ti: g("title"), ln: g("link") || g("guid"), ds: g("description"), pd: Date.parse(g("pubDate")) || 0 }; }).filter(x => x.ti && x.ln);
+  const first = !Q; Q = Q || { s: [], d: "", n: 0 }; Q.t = now; const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10); if (Q.d !== day) { Q.d = day; Q.n = 0; }
+  const seen = new Set(Q.s); let posted = 0;
+  for (const it of items) {
+    if (seen.has(it.ln)) continue; seen.add(it.ln); Q.s.push(it.ln);
+    if (first || posted || Q.n >= 6) continue;
+    const m = /^(.{2,60}?\s(?:Teknik Direktörü|teknik direktörü)\s[^:]{3,40}):\s*(.{8,})$/.exec(it.ti);
+    if (!m || !it.pd || now - it.pd > 3 * 36e5) continue;
+    if (!XQT.test(it.ti + " " + it.ds) || !XQPOST.test(it.ti + " " + it.ds)) continue;
+    const q = m[2].replace(/^["“]|["”]$/g, "").replace(/\.$/, "");
+    const txt = "🎙️ " + m[1] + ":\n\n\"" + q + "\"\n\nKaynak: AA";
+    try { await xPost(env, txt.slice(0, 280)); posted = 1; Q.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "quote " + String(e.message).slice(0, 200) }); }
+  }
+  Q.s = Q.s.slice(-150); await ffKv(env, "xq", Q);
+}
 async function xGoalStep(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
   await xLoFill(env);
@@ -993,7 +1017,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
