@@ -1317,7 +1317,8 @@ export default {
       }
       return JJ({ error: "Not found" }, 404);
     }
-    if (u.pathname === "/pub/gfx") { const t = u.searchParams.get("t") === "r" ? "r" : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
+    { const pm = /^\/pub\/gfx\/(b|r)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
+    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = u.searchParams.get("t") === "r" ? "r" : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
       const ck = new Request("https://x.cache/gfx/" + t + "/" + d + "/" + (u.searchParams.get("f") || "j")), hit = await caches.default.match(ck); if (hit) { const h = new Headers(hit.headers); Object.entries(cors).forEach(([k, v]) => h.set(k, v)); return new Response(hit.body, { headers: h }); }
       try { const G = await gfxData(env, t, d), txt = u.searchParams.get("f") === "txt"; const body = txt ? ["N=" + G.n + " LO=" + G.lo + " T=" + G.t + " D=" + G.d].concat(...G.groups.map(g => ["G|" + g.n].concat(g.m.map(m => ["M", m.t, m.h, m.a, m.gh == null ? "-" : m.gh, m.ga == null ? "-" : m.ga, m.pen || "-", m.tr ? 1 : 0].join("|"))))).join("\n") : JSON.stringify(G);
         const res = new Response(body, { headers: { ...cors, "content-type": (txt ? "text/plain" : "application/json") + "; charset=utf-8", "Cache-Control": "public, max-age=300" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res; } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: { ...cors, "content-type": "application/json" } }); } }
