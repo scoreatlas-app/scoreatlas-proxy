@@ -348,6 +348,9 @@ const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 50
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 const xDay = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10); // Istanbul-datum
+// Doğal dil: aynı tip tweet her seferinde aynı kalıpla çıkmasın (seed = maç id vb.)
+const pk = (A, seed) => A[Math.abs(Math.floor(seed || 0)) % A.length];
+const dk = m => String(m).replace(/'$/, "") + ". dakikada";
 function xFit(lines, max = 270) { let out = ""; for (const l of lines) { const n = out ? out + "\n" + l : l; if (n.length > max) break; out = n; } return out; }
 function xGoals(f) {
   const G = { [f.teams.home.id]: [], [f.teams.away.id]: [] };
@@ -368,29 +371,33 @@ function xGoals(f) {
 function xFT(f) {
   const L = XLG[f.league.id] || QLG[f.league.id] || [f.league.name, "#" + String(f.league.name || "").replace(/\W/g, "")], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime;
   const pen = f.score && f.score.penalty && f.score.penalty.home != null ? " (pen. " + f.score.penalty.home + "-" + f.score.penalty.away + ")" : "";
-  const lines = ["🏁 MAÇ SONUCU | " + L[0], "", h + " " + f.goals.home + "-" + f.goals.away + " " + a + pen];
-  if (ht && ht.home != null) lines.push("İlk yarı: " + ht.home + "-" + ht.away);
+  const gh = f.goals.home | 0, ga = f.goals.away | 0, sd = f.fixture.id, w = gh > ga ? f.teams.home : ga > gh ? f.teams.away : null, ls = w ? (w === f.teams.home ? a : h) : "", eu = [2, 3, 848].includes(f.league.id);
+  const trw = w && (XBIG.has(w.id) || /^(Başakşehir|Istanbul Basaksehir|Samsunspor|Göztepe|Goztepe|Konyaspor|Kasımpaşa|Kasimpasa|Sivasspor|Antalyaspor|Alanyaspor|Kayserispor|Rizespor|Gaziantep|Eyüpspor|Kocaelispor|Amed)/i.test(w.name || ""));
+  const lead = !w ? pk([h + " ile " + a + " berabere kaldı.", h + " ve " + a + " puanları paylaştı.", "Kazanan çıkmadı: " + h + " ile " + a + " yenişemedi."], sd)
+    : w.id === 611 ? pk(["Fenerbahçe kazandı! 💛💙", "3 puan Fenerbahçe'nin! 💛💙", "Fenerbahçe sahadan galip ayrıldı 💛💙"], sd)
+    : eu && trw ? pk([w.name + " Avrupa'da kazandı! 🇹🇷", "Avrupa'da " + w.name + " güldü! 🇹🇷"], sd)
+    : Math.abs(gh - ga) >= 3 ? pk([w.name + ", " + ls + " karşısında farklı kazandı.", w.name + " rahat kazandı."], sd)
+    : pk([w.name + ", " + ls + " karşısında kazandı.", w.name + " sahadan galip ayrıldı.", "Maç bitti, kazanan " + w.name + "."], sd);
+  const lines = [lead + (L[0] && !eu ? "" : ""), "", h + " " + gh + "-" + ga + " " + a + pen + (ht && ht.home != null ? "  (İY " + ht.home + "-" + ht.away + ")" : "")];
   lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + G[f.teams.home.id].join(", "));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
   const tags = L[1] + " " + xTag(h) + " " + xTag(a);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || ""));
   if (big) { // grote wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
-    const ln = "📊 Tüm detaylar: https://scoreatlas.org/?m=" + f.fixture.id;
+    const ln = pk(["Maçın tüm detayları: ", "İstatistikler ve kadrolar: ", "Maç sayfası: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id;
     const body2 = xFit(lines, 270 - tags.length - 40);
     return body2 + "\n\n" + ln + "\n" + tags;
   }
-  const cta = "🔔 Sonuçlar ilk burada: takip et!";
-  const body = xFit(lines, 270 - tags.length - cta.length - 4);
-  const out = body + "\n\n" + tags + "\n" + cta;
-  return out.length <= 280 ? out : body + "\n\n" + tags;
+  const body = xFit(lines, 270 - tags.length - 4);
+  return body + "\n\n" + tags;
 }
 function xLU(f, lu) {
   const L = XLG[f.league.id], tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
   const one = t => t ? (t.team.name + " (" + (t.formation || "") + "): " + (t.startXI || []).map(x => String(x.player.name || "").replace(/^[A-Z]\.\s*/, "")).join(", ")) : "";
   const H = lu.find(x => x.team.id === f.teams.home.id), A = lu.find(x => x.team.id === f.teams.away.id);
-  const head = "📋 İLK 11'LER | " + L[0] + "\n" + f.teams.home.name + " - " + f.teams.away.name + " · " + tk + " (TSİ)";
-  return [head + "\n\n" + one(H).slice(0, 270 - head.length - 4), "🔁 " + one(A).slice(0, 268)];
+  const head = pk([f.teams.home.name + " - " + f.teams.away.name + " maçında ilk 11'ler belli oldu. Başlama " + tk + ".", "İlk 11'ler geldi: " + f.teams.home.name + " - " + f.teams.away.name + " (" + tk + ")", f.teams.home.name + " - " + f.teams.away.name + " için kadrolar açıklandı, maç " + tk + "'de."], f.fixture.id);
+  return [head + "\n\n" + one(H).slice(0, 270 - head.length - 4), one(A).slice(0, 270)];
 }
 // ---- Automatische maçraporen in het haberpaneel (Süper Lig + Turkse topclubs in Europa) ----
 function mrText(f) {
@@ -463,14 +470,17 @@ function xFTsa(f) {
   const [lang, ln, ht0] = SALG[f.league.id], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime, es = lang === "es", nl = lang === "nl";
   const fix = x => x.replace(/ \(k\.k\.\)/g, nl ? " (e.d.)" : es ? " (e.c.)" : " (contra)");
   const pen = f.score && f.score.penalty && f.score.penalty.home != null ? " (pen. " + f.score.penalty.home + "-" + f.score.penalty.away + ")" : "";
-  const lines = [(nl ? "🏁 EINDSTAND | " : "🏁 RESULTADO FINAL | ") + ln, "", h + " " + f.goals.home + "-" + f.goals.away + " " + a + pen];
+  const gh = f.goals.home | 0, ga = f.goals.away | 0, sd = f.fixture.id, W = gh > ga ? h : ga > gh ? a : "", Lo = W === h ? a : h;
+  const lead = nl ? (W ? pk([W + " wint van " + Lo + ".", W + " pakt de drie punten tegen " + Lo + ".", "Zege voor " + W + "."], sd) : pk(["Gelijkspel tussen " + h + " en " + a + ".", h + " en " + a + " delen de punten."], sd))
+    : es ? (W ? pk([W + " le ganó a " + Lo + ".", "Victoria de " + W + " ante " + Lo + ".", "Ganó " + W + "."], sd) : pk(["Empate entre " + h + " y " + a + ".", h + " y " + a + " igualaron."], sd))
+    : (W ? pk(["Vitória para " + W + ".", "Fim de jogo: vitória para " + W + " contra " + Lo + "."], sd) : pk(["Empate entre " + h + " e " + a + ".", "Fim de jogo: " + h + " e " + a + " ficaram no empate."], sd));
+  const lines = [lead, "", h + " " + gh + "-" + ga + " " + a + pen];
   if (ht && ht.home != null) lines.push((nl ? "Rust: " : es ? "Entretiempo: " : "Intervalo: ") + ht.home + "-" + ht.away);
   lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + fix(G[f.teams.home.id].join(", ")));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + fix(G[f.teams.away.id].join(", ")));
-  const tags = ht0 + " " + xTag(h) + " " + xTag(a), cta = nl ? "🔔 Volg ons en mis geen enkel doelpunt!" : es ? "🔔 ¡Seguinos y no te pierdas ningún gol!" : "🔔 Siga e não perca nenhum gol!";
-  const body = xFit(lines, 270 - tags.length - cta.length - 4), out = body + "\n\n" + tags + "\n" + cta;
-  return out.length <= 280 ? out : body + "\n\n" + tags;
+  const tags = ht0 + " " + xTag(h) + " " + xTag(a);
+  return xFit(lines, 270 - tags.length - 4) + "\n\n" + tags;
 }
 async function xNL(env, P, note, sent) {
   const day = new Date(Date.now() + 1 * 36e5).toISOString().slice(0, 10);
@@ -550,12 +560,12 @@ async function xAuto(env) {
           for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
           const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
           if (!ms.length) lines.push("", "Bugün alt liglerde maçlar var 👇");
-          const head = "📅 GÜNÜN MAÇLARI | " + dl.getUTCDate() + " " + AY[dl.getUTCMonth()], tags = "\n\n⏱️ Saatler TSİ · #ScoreAtlas";
+          const dg = dl.getUTCDate() + " " + AY[dl.getUTCMonth()], head = pk(["Günaydın! Bugün sahada neler var, " + dg + ":", "Bugünün maç programı (" + dg + "):", dg + " · Bugün izlenecek maçlar:", "Bugün kimler sahada? " + dg + " programı:"], dl.getUTCDate()), tags = "\n\nSaatler TSİ.";
           const t1 = xFit([head, ...lines], 280 - tags.length - 2) ; const used = t1.split("\n").length - 1, rest = lines.slice(used).filter((x, i, A) => !(x === "" && i === 0));
-          try { const r = await xPost(env, t1 + tags); sent++; let last = r && r.id; if (rest.length && last) { try { const r2 = await xPost(env, "🔁 Devamı:\n" + xFit(rest, 265), last); if (r2 && r2.id) last = r2.id; } catch (e) {} }
+          try { const r = await xPost(env, t1 + tags); sent++; let last = r && r.id; if (rest.length && last) { try { const r2 = await xPost(env, "Devamı:\n" + xFit(rest, 265), last); if (r2 && r2.id) last = r2.id; } catch (e) {} }
             const lo = L.filter(f => XLO[f.league.id] && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
             if (lo.length && last) { const ll = []; for (const nm of ["2. Lig", "3. Lig"]) { const g = lo.filter(f => XLO[f.league.id][0] === nm); if (!g.length) continue; ll.push("", "🇹🇷 " + nm); for (const f of g) ll.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
-              let rem = ll, n = 0; while (rem.length && n < 3) { const hd = n ? "🔁 Alt ligler (devam):" : "⬇️ ALT LİGLER BÜLTENİ"; const t = xFit([hd, ...rem], 270); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1); try { const rr = await xPost(env, t, last); if (rr && rr.id) last = rr.id; } catch (e) { break; } n++; } }
+              let rem = ll, n = 0; while (rem.length && n < 3) { const hd = n ? "Alt ligler, devamı:" : pk(["Alt liglerde de bugün maç var:", "2. ve 3. Lig'de bugünün programı:", "Alt ligleri takip edenler için bugünün maçları:"], dl.getUTCDate()); const t = xFit([hd, ...rem], 270); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1); try { const rr = await xPost(env, t, last); if (rr && rr.id) last = rr.id; } catch (e) { break; } n++; } }
           } catch (e) { await ffKv(env, "xerr", { t: now, e: "bul " + String(e.message).slice(0, 200) }); }
         }
         await note(kb);
@@ -568,7 +578,7 @@ async function xAuto(env) {
           const ll = []; for (const nm of ["2. Lig", "3. Lig"]) { const g = fin.filter(f => XLO[f.league.id][0] === nm); if (!g.length) continue; ll.push("", "🇹🇷 " + nm); for (const f of g) ll.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name); }
           const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
           let rem = ll, last = null, n = 0;
-          while (rem.length && n < 6) { const hd = n ? "🔁 Devamı:" : "📊 ALT LİGLER · GÜNÜN SONUÇLARI | " + dl.getUTCDate() + " " + AY[dl.getUTCMonth()]; const t = xFit([hd, ...rem], n ? 270 : 255) + (n ? "" : ""); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1);
+          while (rem.length && n < 6) { const hd = n ? "Devamı:" : pk(["Alt liglerde günün sonuçları (" + dl.getUTCDate() + " " + AY[dl.getUTCMonth()] + "):", "2. ve 3. Lig'de bugün maçlar böyle bitti:", "Alt liglerde gün tamamlandı, işte sonuçlar:"], dl.getUTCDate()); const t = xFit([hd, ...rem], n ? 270 : 255) + (n ? "" : ""); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1);
             try { const rr = await xPost(env, n ? t : t + (rem.length ? "" : "\n\n#2Lig #3Lig"), last || undefined); if (rr && rr.id) last = rr.id; if (!n) sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "alt " + String(e.message).slice(0, 200) }); break; } n++; }
           await note(kl);
         } else if (hr >= 23) await note(kl);
@@ -607,7 +617,7 @@ async function xAuto(env) {
       const Y = await apiJ("/fixtures?date=" + yday + "&timezone=Europe/Istanbul", env), lines = [];
       for (const lg of Object.keys(XSUM)) { const F = Y.filter(f => f.league.id === +lg && /^(FT|AET|PEN)$/.test(f.fixture.status.short)); if (!F.length) continue; lines.push("", XSUM[lg]); F.forEach(f => lines.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name)); }
       if (lines.length) {
-        const head = "🌙 GECENİN SONUÇLARI | " + yday.split("-").reverse().join(".");
+        const head = pk(["Dün akşamın sonuçları (" + yday.split("-").reverse().join(".") + "):", "Gece oynanan maçlar böyle bitti:", "Uyuyanlar için dün geceki sonuçlar:"], +yday.slice(8));
         const parts = []; let cur = head;
         for (const l of lines) { if ((cur + "\n" + l).length > 270) { parts.push(cur); cur = l || "…"; } else cur += "\n" + l; }
         parts.push(cur + "\n\n#ScoreAtlas");
@@ -636,7 +646,7 @@ async function xGoalStep(env) {
       const bk = "b" + f.fixture.id; if (A[bk] == null) { A[bk] = AG.length; A["a" + f.fixture.id] = (f.events || []).filter(e => e.type === "Goal" && /G[üu]ler/i.test((e.assist && e.assist.name) || "")).length; ach = true; continue; } // basislijn bij eerste keer zien
       if (AG.length > A[bk] && sent < 5) {
         const e = AG[AG.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
-        const tx = "⚽ ARDA GÜLER GOL ATTI! 🇹🇷\n\n⏱️ " + m + (/Penalty/i.test(e.detail || "") ? " (penaltı)" : "") + "\n🔴 CANLI | " + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n🏆 " + ln + "\n\n#ArdaGüler #RealMadrid #ScoreAtlas";
+        const tx = pk(["Arda Güler golünü attı! 🇹🇷", "Arda Güler'den gol! 🇹🇷", "Ve Arda Güler ağları buldu! 🇹🇷"], f.fixture.id + AG.length) + "\n\n" + dk(m) + (/Penalty/i.test(e.detail || "") ? ", penaltıdan." : ".") + "\n" + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + " · " + ln + "\n\n#ArdaGüler #RealMadrid";
         try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda " + String(x.message).slice(0, 200) }); }
       }
       if (AG.length !== A[bk]) { A[bk] = AG.length; ach = true; }
@@ -644,7 +654,7 @@ async function xGoalStep(env) {
       const ak = "a" + f.fixture.id; if (A[ak] == null) { A[ak] = AS.length; ach = true; continue; }
       if (AS.length > A[ak] && sent < 5) {
         const e = AS[AS.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
-        const tx = "🅰️ ARDA GÜLER'DEN ASİST! 🇹🇷\n\n⏱️ " + m + " Golü atan: " + String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "") + "\n🔴 CANLI | " + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n🏆 " + ln + "\n\n#ArdaGüler #RealMadrid #ScoreAtlas";
+        const tx = pk(["Arda Güler'den asist! 🇹🇷", "Pas Arda Güler'den, gol geldi! 🇹🇷"], f.fixture.id + AS.length) + "\n\n" + dk(m) + " golü " + String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "") + " attı.\n" + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + " · " + ln + "\n\n#ArdaGüler #RealMadrid";
         try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda-a " + String(x.message).slice(0, 200) }); }
       }
       if (AS.length !== A[ak]) { A[ak] = AS.length; ach = true; }
@@ -661,8 +671,8 @@ async function xGoalStep(env) {
     if (pv == null) { S[id] = { k: key, r: RC.length, p: MP.length }; ch = true; continue; } // eerste keer: alleen onthouden
     const o = typeof pv === "string" ? { k: pv, r: RC.length, p: MP.length } : pv, L2a = XLG[f.league.id] || XLO[f.league.id], tg = L2a[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name), sc0 = f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name;
     const mm = e => e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", pn = e => String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "");
-    if (!lo && RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; try { await xPost(env, ("🟥 KIRMIZI KART! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " oyundan atıldı" + (/Second/i.test(e.detail || "") ? " (ikinci sarı)" : "") + "\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
-    if (!lo && MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; try { await xPost(env, ("❌ PENALTI KAÇTI! | " + (e.team && e.team.name || "") + "\n\n⏱️ " + mm(e) + " " + pn(e) + " penaltıdan yararlanamadı\n\n🔴 CANLI | " + sc0 + "\n\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    if (!lo && RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; const tn = (e.team && e.team.name) || "", nr = RC.filter(x => x.team && e.team && x.team.id === e.team.id).length; try { await xPost(env, (pk([tn + " " + (11 - nr) + " kişi kaldı. 🟥", "Kırmızı kart! " + tn + " " + (11 - nr) + " kişi.", "🟥 " + tn + " eksik kaldı."], id + RC.length) + "\n\n" + dk(mm(e)) + " " + pn(e) + (/Second/i.test(e.detail || "") ? " ikinci sarıdan" : "") + " oyundan atıldı.\n\n" + sc0 + "\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    if (!lo && MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; try { await xPost(env, (pk(["Penaltı kaçtı!", "Beyaz noktadan gol çıkmadı.", "Penaltıda gol yok!"], id + MP.length) + "\n\n" + dk(mm(e)) + " " + pn(e) + " penaltıdan yararlanamadı.\n\n" + sc0 + "\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
     o.r = RC.length; o.p = MP.length;
     if (prev === key) { S[id] = o; ch = true; continue; }
     const [ph, pa] = prev.split("-").map(Number);
@@ -675,7 +685,12 @@ async function xGoalStep(env) {
     const who = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") + (/Own/i.test(G.detail || "") ? " (k.k.)" : /Penalty/i.test(G.detail || "") ? " (p)" : "") : "";
     const L2 = XLG[f.league.id] || XLO[f.league.id];
     const fb = sc.id === 611, eu = [2, 3, 848].includes(f.league.id), trc = XBIG.has(sc.id) || /^(Başakşehir|Istanbul Basaksehir|Samsunspor|Göztepe|Goztepe|Konyaspor|Kasımpaşa|Kasimpasa|Sivasspor|Antalyaspor|Alanyaspor|Kayserispor|Rizespor|Gaziantep|Eyüpspor|Kocaelispor|Amed)/i.test(sc.name || "");
-    const txt = (fb ? "💛💙 GOOOOOL FENERBAHÇE! ⚽🔥" : eu && trc ? "🇹🇷 GOOOOOL " + sc.name.toLocaleUpperCase("tr") + "! ⚽🔥" : "⚽ GOL | " + sc.name) + "\n\n" + (who ? "⏱️ " + m + " " + who + "\n\n" : "⏱️ " + m + "\n\n") + "🔴 CANLI | " + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name) + "\n🔔 Gollerden ilk sen haberdar ol: takip et!";
+    const me = sc.id === f.teams.home.id ? hg : ag, ot = sc.id === f.teams.home.id ? ag : hg, sd = id + hg * 7 + ag * 13, nm = sc.name;
+    const stt = me === ot ? pk([nm + " eşitliği yakaladı", nm + " skoru dengeledi", nm + " beraberlik golünü buldu"], sd) : me === ot + 1 && me + ot === 1 ? pk([nm + " öne geçti", nm + " skoru açtı", "İlk gol " + nm + " tarafından"], sd) : me === ot + 1 ? pk([nm + " yeniden öne geçti", nm + " tekrar üstünlüğü aldı"], sd) : me > ot ? pk([nm + " farkı açtı", nm + " farkı " + (me - ot) + " gole çıkardı"], sd) : pk([nm + " farkı azalttı", nm + " maça tutundu", nm + " umutlandı"], sd);
+    const og = G && /Own/i.test(G.detail || ""), pen = G && /Penalty/i.test(G.detail || ""), wn = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") : "";
+    const wl = !wn ? dk(m) + " gol geldi." : og ? dk(m) + " " + wn + " kendi kalesine attı." : pen ? pk([wn + ", " + dk(m) + " penaltıdan affetmedi.", dk(m) + " penaltıyı " + wn + " gole çevirdi."], sd) : pk(["Golü " + dk(m) + " " + wn + " attı.", wn + ", " + dk(m) + " ağları havalandırdı.", dk(m) + " " + wn + " topu filelere gönderdi."], sd);
+    const hd = fb ? pk(["GOOOL! " + stt + "! 💛💙", stt + "! 💛💙⚽", "Fenerbahçe'den gol! 💛💙"], sd) : eu && trc ? pk(["GOOOL! " + stt + "! 🇹🇷", stt + "! 🇹🇷⚽"], sd) : "⚽ " + stt + ".";
+    const txt = hd + "\n\n" + wl + "\n\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name);
     try { await xPost(env, txt.slice(0, 280)); sent++; } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
