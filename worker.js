@@ -883,6 +883,7 @@ async function coTeam(env, tid) {
   for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) return null;
+  if (bs === "9999") { bs = ""; for (const k of best.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) bs = k.start || ""; if (!bs) for (const k of best.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) bs = k.start || ""; } // trainer via opstelling: echte startdatum bij deze club
   const now = Date.now() / 1000, car = (best.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start) / 1000, e: k.end ? Date.parse(k.end) / 1000 + 86400 : now })).filter(k => !isNaN(k.s)).sort((a, b) => b.s - a.s);
   const M = [], seen = new Set(); let calls = 0, err = 0;
   for (const k of car) {
