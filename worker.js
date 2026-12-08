@@ -330,8 +330,17 @@ async function xRoute(u, env) {
 
 // ---- Automatische tweets (Turks): uitslag na elke wedstrijd, opstellingen ~1 uur vooraf (grote wedstrijden), nachtoverzicht.
 // alt ligler: alleen goals van clubs met een grote achterban
-const XLOFAN = /(Adana 01|Adana FK|Ankaragücü|Ankaragucu|Adana Demir|Altay|Karşıyaka|Karsiyaka|Eskişehir|Eskisehir|Denizli|Elazığ|Elazig|Malatya|Mersin|Orduspor|Giresun|Manisa|Adanaspor|Hatayspor|Gaziantepspor|Şanlıurfa|Sanliurfa|Diyarbekir|Amedspor|Kahramanmaraş|Kahramanmaras|Kayserispor|Konyaspor|Sivasspor|Bursaspor|Sakaryaspor|Kırşehir|Bucaspor|Zonguldak|Kastamonu|Tokat|Çorum|Corum|Samsunspor|Erzurum|Trabzon|Rizespor|Cizre|Mazıdağ|Mazidag|Batman|Siirt|Bitlis|Muşspor|Musspor|Ağrı|Agri|Iğdır|Igdir|Kars)/i;
+const XLOFAN = /(Adana 01|Adana FK|Ankaragücü|Ankaragucu|Adana Demir|Altay|Karşıyaka|Karsiyaka|Eskişehirspor|Eskisehirspor|Denizli|Elazığ|Elazig|Malatya|Mersin|Orduspor|Giresun|Manisa|Adanaspor|Hatayspor|Gaziantepspor|Şanlıurfa|Sanliurfa|Diyarbekir|Amedspor|Kahramanmaraş|Kahramanmaras|Kayserispor|Konyaspor|Sivasspor|Bursaspor|Sakaryaspor|Kırşehir|Bucaspor|Zonguldak|Kastamonu|Tokat|Çorum|Corum|Samsunspor|Erzurum|Trabzon|Rizespor|Cizre|Mazıdağ|Mazidag|Batman|Siirt|Bitlis|Muşspor|Musspor|Ağrı|Agri|Iğdır|Igdir|Kars)/i;
 const XLO = { 205: ["2. Lig", "#2Lig"], 552: ["3. Lig", "#3Lig"], 553: ["3. Lig", "#3Lig"], 554: ["3. Lig", "#3Lig"] }; // alt ligler: alleen goals + dagoverzicht
+let XLOT = 0; // 3. Lig-groepen automatisch vinden (bv. Grup 4 met Eskişehirspor/Altay/Karşıyaka), 1x per 12 uur
+async function xLoFill(env) {
+  if (Date.now() - XLOT < 432e5) return; XLOT = Date.now();
+  try {
+    const key = new Request("https://x.cache/tr3lig/v1"), c = caches.default, hit = await c.match(key); let ids = hit ? await hit.json().catch(() => null) : null;
+    if (!Array.isArray(ids)) { ids = (await apiJ("/leagues?country=Turkey&current=true", env)).filter(x => x.league && x.league.type === "League" && /^3\. Lig/i.test(x.league.name || "")).map(x => x.league.id); await c.put(key, new Response(JSON.stringify(ids), { headers: { "Cache-Control": "public, max-age=43200" } })); }
+    for (const id of ids) if (!XLO[id]) XLO[id] = ["3. Lig", "#3Lig"];
+  } catch (e) { XLOT = Date.now() - 402e5; }
+}
 const XLG = { 203: ["Süper Lig", "#SüperLig"], 2: ["Şampiyonlar Ligi", "#ŞampiyonlarLigi"], 3: ["Avrupa Ligi", "#AvrupaLigi"], 848: ["Konferans Ligi", "#KonferansLigi"] };
 const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
 const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLiga"], 135: ["Serie A", "#SerieA"], 78: ["Bundesliga", "#Bundesliga"], 61: ["Ligue 1", "#Ligue1"] }; // alleen voor rustige dagen
@@ -496,6 +505,7 @@ async function xSA(env, P, note, sent) {
 }
 async function xAuto(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
+  await xLoFill(env);
   const mi = new Date().getUTCMinutes(); if (mi % 3 !== 0 || mi % 20 < 3) return;
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const tok = await ffKv(env, "xtok"); if (!tok || !tok.rt) return;
@@ -612,6 +622,7 @@ async function xAuto(env) {
 // ---- Snelle goaltweets voor grote wedstrijden (FB, GS, BJK, TS): elke minuut live-standen vergelijken
 async function xGoalStep(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
+  await xLoFill(env);
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const tok = await ffKv(env, "xtok"); if (!tok || !tok.rt) return;
   let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-140-143-" + Object.keys(XLO).join("-"), env); } catch (e) { return; }
