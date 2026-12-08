@@ -282,11 +282,14 @@ async function xMedia(env, url) {
   const j = await r.json().catch(() => ({})); const id = (j.data && j.data.id) || j.media_id_string; if (!r.ok || !id) throw new Error("media " + r.status + " " + JSON.stringify(j).slice(0, 200)); return String(id);
 }
 // Geplande tweets met afbeelding (op verzoek van de eigenaar). at = UTC-tijd.
-const XSCHED = [{ k: "s3lig16", at: Date.UTC(2026, 11, 8, 10, 30), img: "https://scoreatlas.org/img/3lig-16hafta.jpg", text: "Bu hafta sonu 3. Lig'de 12 maç ekranda. 📺\n\nEskişehirspor, Altay, Karşıyaka, Orduspor ve Adanaspor da yayında olanlar arasında. Hangi maç saat kaçta, hangi kanalda, hepsi görselde.\n\nCanlı skor ve goller için: scoreatlas.org\n\n#3Lig" }];
+const XSCHED = [
+  { k: "salt1", at: Date.UTC(2026, 11, 8, 10, 15), img: "https://scoreatlas.org/img/alt-ligler.jpg", text: "ScoreAtlas'ta artık alt ligler de var! 🇹🇷\n\nSüper Lig'den 3. Lig'e kadar bütün Türk liglerinin canlı skorları, golleri, maç özetleri, puan durumu ve kadroları tek yerde. Reklamsız ve ücretsiz.\n\n👉 scoreatlas.org", fb: "ScoreAtlas'ta artık alt ligler de var! 🇹🇷\n\nSüper Lig'den 3. Lig'e kadar bütün Türk liglerinin canlı skorları, golleri, maç özetleri, puan durumu ve kadroları tek yerde. Reklamsız ve ücretsiz.\n\n👉 scoreatlas.org" },
+  { k: "s3lig16", at: Date.UTC(2026, 11, 8, 10, 30), img: "https://scoreatlas.org/img/3lig-16hafta.jpg", text: "Bu hafta sonu 3. Lig'de 12 maç ekranda. 📺\n\nEskişehirspor, Altay, Karşıyaka, Orduspor ve Adanaspor da yayında olanlar arasında. Hangi maç saat kaçta, hangi kanalda, hepsi görselde.\n\nCanlı skor ve goller için: scoreatlas.org\n\n#3Lig", fb: "Bu hafta sonu 3. Lig'de 12 maç ekranda. 📺\n\nEskişehirspor, Altay, Karşıyaka, Orduspor ve Adanaspor'un maçları da yayında olanlar arasında.\n\nSaatler, kanallar ve canlı skorlar: scoreatlas.org\n\n#3Lig" }];
 async function xSched(env) {
   if (!env.X_CLIENT_ID) return; const now = Date.now(), due = XSCHED.filter(x => now >= x.at && now - x.at < 3 * 36e5); if (!due.length) return;
   const D = (await ffKv(env, "xsd")) || {};
-  for (const x of due) { const st = D[x.k] || { n: 0 }; if (st.ok || st.n >= 4) continue; st.n++; D[x.k] = st; await ffKv(env, "xsd", D);
+  for (const x of due) { const st = D[x.k] || { n: 0 }; if (st.ok || st.n >= 5) continue; st.n++; D[x.k] = st; await ffKv(env, "xsd", D);
+    if (st.n >= 4 && x.fb) { try { const r = await xPost(env, x.fb); st.ok = (r && r.id) || 1; st.fb = 1; } catch (e) { st.e = String(e.message).slice(0, 300); } D[x.k] = st; await ffKv(env, "xsd", D); continue; } // görsel 3x mislukt: zonder görsel plaatsen
     try { const mid = await xMedia(env, x.img), r = await xPost(env, x.text, null, [mid]); st.ok = (r && r.id) || 1; } catch (e) { st.e = String(e.message).slice(0, 300); await ffKv(env, "xerr", { t: now, e: "sched " + st.e }); }
     D[x.k] = st; await ffKv(env, "xsd", D); }
 }
@@ -298,7 +301,7 @@ async function xPost(env, text, reply, media) {
 async function xRoute(u, env) {
   const H = { "content-type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, key = u.searchParams.get("k") || "";
   const ok = env.X_BOT_KEY && key === env.X_BOT_KEY;
-  if (u.pathname === "/x/ss") { const D = (await ffKv(env, "xsd")) || {}, o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; return new Response(JSON.stringify(o), { headers: H }); }
+  if (u.pathname === "/x/ss") { const D = (await ffKv(env, "xsd")) || {}, o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, fb: !!v.fb, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; return new Response(JSON.stringify(o), { headers: H }); }
   if (!env.X_CLIENT_ID || !env.X_CLIENT_SECRET) return new Response(JSON.stringify({ err: "X_CLIENT_ID/X_CLIENT_SECRET ontbreken" }), { headers: H });
   if (u.pathname === "/x/login") {
     if (!ok) return new Response("forbidden", { status: 403 });
