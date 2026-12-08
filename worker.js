@@ -790,6 +790,46 @@ async function apiJ(path, env) {
   if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status + " " + JSON.stringify(j.errors || "").slice(0, 120));
   return j.response || [];
 }
+
+// ---- Alt ligler (2. Lig, 3. Lig): API-Football geeft daar geen gol/asist/kart-krallığı → zelf berekenen uit wedstrijd-events (per wedstrijd 1x opgehaald, daarna uit cache) ----
+const LGAGG = new Map();
+async function lgAgg(env, ctx, lid, season) {
+  const mk = lid + ":" + season, hit0 = LGAGG.get(mk); if (hit0 && Date.now() - hit0.t < 3600e3) return hit0.v;
+  const c = caches.default, key = new Request("https://x.cache/lgagg/v1/" + lid + "/" + season);
+  let st = null; { const h = await c.match(key); if (h) try { st = await h.json(); } catch (e) {} }
+  if (!st || !st.ev) st = { ev: {}, tm: {}, t: 0 };
+  if (st.v !== 2) st = { ev: {}, tm: {}, t: 0, v: 2 };
+  if (Date.now() - st.t > 6 * 3600e3) {
+    const fx = await apiJ("/fixtures?league=" + lid + "&season=" + season, env);
+    const done = fx.filter(f => ["FT", "AET", "PEN"].includes(f.fixture.status.short));
+    for (const f of done) for (const t of [f.teams.home, f.teams.away]) st.tm[t.id] = [t.name, t.logo || ""];
+    const need = done.map(f => f.fixture.id).filter(id => !st.ev[id]);
+    for (let i = 0; i < need.length && i < 200; i += 20) {
+      let L; try { L = await apiJ("/fixtures?ids=" + need.slice(i, i + 20).join("-"), env); } catch (e) { break; }
+      for (const f of L) {
+        const E = [];
+        for (const e of f.events || []) {
+          const pl = e.player || {}, as = e.assist || {}, tid = (e.team || {}).id;
+          if (e.type === "Goal" && !/missed/i.test(e.detail || "")) { if (/own/i.test(e.detail || "")) continue; if (pl.id) E.push(["g", pl.id, pl.name || "", tid]); if (as.id) E.push(["a", as.id, as.name || "", tid]); }
+          else if (e.type === "Card" && pl.id) E.push([/red/i.test(e.detail || "") ? "r" : "y", pl.id, pl.name || "", tid]);
+        }
+        for (const lu of f.lineups || []) for (const x of lu.startXI || []) if (x.player && x.player.id) E.push(["p", x.player.id, x.player.name || "", (lu.team || {}).id]);
+        for (const e of f.events || []) if (e.type === "subst" && e.assist && e.assist.id) E.push(["p", e.assist.id, e.assist.name || "", (e.team || {}).id]);
+        st.ev[f.fixture.id] = E;
+      }
+    }
+    st.t = Date.now();
+    ctx.waitUntil(c.put(key, new Response(JSON.stringify(st), { headers: { "Cache-Control": "public, max-age=1209600" } })));
+  }
+  const P = {};
+  for (const E of Object.values(st.ev)) for (const [k, id, nm, tid] of E) { const o = P[id] = P[id] || { id, nm, tid, g: 0, a: 0, y: 0, r: 0, p: 0 }; o[k]++; if (nm && k !== "p") o.nm = nm; else if (!o.nm) o.nm = nm; if (tid) o.tid = tid; }
+  const v = { P: Object.values(P), tm: st.tm, n: Object.keys(st.ev).length }; LGAGG.set(mk, { t: Date.now(), v }); return v;
+}
+function lgTopJson(A, kind, lid, season) {
+  const f = { topscorers: "g", topassists: "a", topyellowcards: "y", topredcards: "r" }[kind];
+  const L = A.P.filter(o => o[f] > 0).sort((a, b) => b[f] - a[f] || (f === "g" ? b.a - a.a : f === "a" ? b.g - a.g : f === "y" ? b.r - a.r : b.y - a.y) || a.nm.localeCompare(b.nm)).slice(0, 20);
+  return { get: "players/" + kind, parameters: { league: String(lid), season: String(season) }, errors: [], results: L.length, paging: { current: 1, total: 1 }, response: L.map(o => { const t = A.tm[o.tid] || ["", ""]; return { player: { id: o.id, name: o.nm, photo: "https://media.api-sports.io/football/players/" + o.id + ".png" }, statistics: [{ team: { id: o.tid, name: t[0], logo: t[1] }, league: { id: lid, season }, games: { appearences: o.p || null }, goals: { total: o.g, assists: o.a }, cards: { yellow: o.y, yellowred: 0, red: o.r } }] }; }) };
+}
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[203, "Süper Lig"]]; // alleen Türkiye (op verzoek); andere competities weg = veel minder API-verbruik
 const COV = 3, COCALLS = 16; // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
@@ -1225,6 +1265,7 @@ export default {
     }
     if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
     if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies|odds)/.test(u.pathname) || /^\/odds\/(live|mapping|bookmakers|bets)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
+    { const m = /^\/players\/(topscorers|topassists|topyellowcards|topredcards)\?league=(\d+)&season=(\d+)$/.exec(path); if (m && (+m[2] === 205 || XLO[+m[2]] || (+m[2] > 550 && +m[2] < 600 && (await xLoFill(env), XLO[+m[2]])))) { try { const A = await lgAgg(env, ctx, +m[2], +m[3]); if (A.n) return new Response(JSON.stringify(lgTopJson(A, m[1], +m[2], +m[3])), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } }); } catch (e) {} } }
     if (path === "/fixtures?live=all" && env.LIVE) {
       try {
         const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last");
