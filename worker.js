@@ -287,6 +287,7 @@ const XSCHED = [
   { k: "slb0812", at: Date.UTC(2026, 11, 8, 14, 0), img: "https://scoreatlas.org/img/sl-bulten-8-aralik.jpg", text: "Şampiyonlar Ligi'nde 6. hafta bu akşam başlıyor! ⭐\n\n20:45'te 2 maç, 23:00'te 7 maç var. Gecenin öne çıkanları Barcelona – Man City ve Aston Villa – PSG. Galatasaray da Atina'da AEK deplasmanında. 🇹🇷\n\nBütün maçları canlı takip et: scoreatlas.org", fb: "Şampiyonlar Ligi'nde 6. hafta bu akşam başlıyor! ⭐\n\n20:45'te 2 maç, 23:00'te 7 maç var. Gecenin öne çıkanları Barcelona – Man City ve Aston Villa – PSG. Galatasaray da Atina'da AEK deplasmanında. 🇹🇷\n\nBütün maçları canlı takip et: scoreatlas.org" },
   { k: "saekgs", at: Date.UTC(2026, 11, 8, 15, 0), img: "https://scoreatlas.org/img/aek-gs-mac-gunu.jpg", text: "Bu akşam Atina'da Galatasaray sahnede! 🇹🇷\n\nAEK – Galatasaray\n⏰ 23:00 TSİ\n⭐ Şampiyonlar Ligi, 6. hafta\n\nİki takım ilk kez karşılaşıyor. Galatasaray kazanırsa 6 maçta 12 puanla kulüp rekoru kıracak.", fb: "Bu akşam Atina'da Galatasaray sahnede! 🇹🇷\n\nAEK – Galatasaray\n⏰ 23:00 TSİ\n⭐ Şampiyonlar Ligi, 6. hafta\n\nİki takım ilk kez karşılaşıyor. Galatasaray kazanırsa 6 maçta 12 puanla kulüp rekoru kıracak." },
   { k: "s3lig16", at: Date.UTC(2026, 11, 8, 10, 30), img: "https://scoreatlas.org/img/3lig-16hafta.jpg", text: "Bu hafta sonu 3. Lig'de 12 maç ekranda. 📺\n\nEskişehirspor, Altay, Karşıyaka, Orduspor ve Adanaspor da yayında olanlar arasında. Hangi maç saat kaçta, hangi kanalda, hepsi görselde.\n\nCanlı skor ve goller için: scoreatlas.org\n\n#3Lig", fb: "Bu hafta sonu 3. Lig'de 12 maç ekranda. 📺\n\nEskişehirspor, Altay, Karşıyaka, Orduspor ve Adanaspor'un maçları da yayında olanlar arasında.\n\nSaatler, kanallar ve canlı skorlar: scoreatlas.org\n\n#3Lig" }];
+async function xAutoImg(env, name) { try { const r = await fetch("https://scoreatlas.org/img/auto/" + name + ".jpg?v=" + Date.now(), { method: "HEAD" }); if (!r.ok || !/image/.test(r.headers.get("content-type") || "")) return null; return await xMedia(env, "https://scoreatlas.org/img/auto/" + name + ".jpg?v=" + Date.now()); } catch (e) { return null; } }
 async function xSched(env) {
   if (!env.X_CLIENT_ID) return; const now = Date.now(), due = XSCHED.filter(x => now >= x.at && now - x.at < 3 * 36e5); if (!due.length) return;
   const D = (await ffKv(env, "xsd")) || {};
@@ -584,7 +585,7 @@ async function xAuto(env) {
           if (!ms.length) lines.push("", "Bugün alt liglerde maçlar var 👇");
           const dg = dl.getUTCDate() + " " + AY[dl.getUTCMonth()], head = pk(["Günaydın! Bugün sahada neler var, " + dg + ":", "Bugünün maç programı (" + dg + "):", dg + " · Bugün izlenecek maçlar:", "Bugün kimler sahada? " + dg + " programı:"], dl.getUTCDate()), tags = "\n\nSaatler TSİ.";
           const t1 = xFit([head, ...lines], 280 - tags.length - 2) ; const used = t1.split("\n").length - 1, rest = lines.slice(used).filter((x, i, A) => !(x === "" && i === 0));
-          try { const r = await xPost(env, t1 + tags); sent++; let last = r && r.id; if (rest.length && last) { try { const r2 = await xPost(env, "Devamı:\n" + xFit(rest, 265), last); if (r2 && r2.id) last = r2.id; } catch (e) {} }
+          try { const bim = await xAutoImg(env, "b-" + day); const r = await xPost(env, t1 + tags, null, bim ? [bim] : null); sent++; let last = r && r.id; if (rest.length && last) { try { const r2 = await xPost(env, "Devamı:\n" + xFit(rest, 265), last); if (r2 && r2.id) last = r2.id; } catch (e) {} }
             const lo = L.filter(f => XLO[f.league.id] && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
             if (lo.length && last) { const ll = []; for (const nm of ["2. Lig", "3. Lig"]) { const g = lo.filter(f => XLO[f.league.id][0] === nm); if (!g.length) continue; ll.push("", "🇹🇷 " + nm); for (const f of g) ll.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
               let rem = ll, n = 0; while (rem.length && n < 3) { const hd = n ? "Alt ligler, devamı:" : pk(["Alt liglerde de bugün maç var:", "2. ve 3. Lig'de bugünün programı:", "Alt ligleri takip edenler için bugünün maçları:"], dl.getUTCDate()); const t = xFit([hd, ...rem], 270); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1); try { const rr = await xPost(env, t, last); if (rr && rr.id) last = rr.id; } catch (e) { break; } n++; } }
@@ -635,7 +636,7 @@ async function xAuto(env) {
     }
     // 3) nachtoverzicht om ca. 00:05 TSİ voor de vorige dag
     const ist = new Date(now + 3 * 36e5), hh = ist.getUTCHours(), yday = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10);
-    if (hh === 0 && ist.getUTCMinutes() >= 5 && !P["sum" + yday] && sent < 2) {
+    if (((hh === 1 && ist.getUTCMinutes() >= 30) || (hh >= 2 && hh < 6)) && !P["sum" + yday] && sent < 2) {
       const Y = await apiJ("/fixtures?date=" + yday + "&timezone=Europe/Istanbul", env), lines = [];
       for (const lg of Object.keys(XSUM)) { const F = Y.filter(f => f.league.id === +lg && /^(FT|AET|PEN)$/.test(f.fixture.status.short)); if (!F.length) continue; lines.push("", XSUM[lg]); F.forEach(f => lines.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name)); }
       if (lines.length) {
@@ -643,7 +644,7 @@ async function xAuto(env) {
         const parts = []; let cur = head;
         for (const l of lines) { if ((cur + "\n" + l).length > 270) { parts.push(cur); cur = l || "…"; } else cur += "\n" + l; }
         parts.push(cur + "\n\n#ScoreAtlas");
-        let prev = null; for (const pt of parts.slice(0, 6)) { const r = await xPost(env, pt, prev); prev = r && r.id; if (!prev) break; }
+        const rim = await xAutoImg(env, "r-" + yday); let prev = null, k0 = 0; for (const pt of parts.slice(0, 6)) { const r = await xPost(env, pt, prev, !k0++ && rim ? [rim] : null); prev = r && r.id; if (!prev) break; }
       }
       await note("sum" + yday);
     }
@@ -866,6 +867,21 @@ function lgTopJson(A, kind, lid, season) {
   const f = { topscorers: "g", topassists: "a", topyellowcards: "y", topredcards: "r" }[kind];
   const L = A.P.filter(o => o[f] > 0).sort((a, b) => b[f] - a[f] || (f === "g" ? b.a - a.a : f === "a" ? b.g - a.g : f === "y" ? b.r - a.r : b.y - a.y) || a.nm.localeCompare(b.nm)).slice(0, 20);
   return { get: "players/" + kind, parameters: { league: String(lid), season: String(season) }, errors: [], results: L.length, paging: { current: 1, total: 1 }, response: L.map(o => { const t = A.tm[o.tid] || ["", ""]; return { player: { id: o.id, name: o.nm, photo: "https://media.api-sports.io/football/players/" + o.id + ".png" }, statistics: [{ team: { id: o.tid, name: t[0], logo: t[1] }, league: { id: lid, season }, games: { appearences: o.p || null }, goals: { total: o.g, assists: o.a }, cards: { yellow: o.y, yellowred: 0, red: o.r } }] }; }) };
+}
+
+// ---- Grafiek-data voor automatische görsels (bülten 's ochtends, uitslagen 's nachts). Publiek, alleen openbare wedstrijddata.
+const GBL = { 203: "🇹🇷 Süper Lig", 206: "🏆 Türkiye Kupası", 2: "⭐ Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
+const GTOP = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 505, 489, 496, 492, 497, 85, 81, 80, 91, 157, 165, 168]);
+const GTRN = /Başakşehir|Basaksehir|Samsunspor|Göztepe|Goztepe|Trabzonspor|Beşiktaş|Besiktas|Fenerbahçe|Fenerbahce|Galatasaray|Konyaspor|Sivasspor|Kasımpaşa|Kasimpasa|Antalyaspor|Alanyaspor|Kayserispor|Rizespor|Gaziantep|Eyüpspor|Kocaelispor/i;
+async function gfxData(env, t, d) {
+  const L = await apiJ("/fixtures?date=" + d + "&timezone=Europe/Istanbul", env), done = f => /^(FT|AET|PEN)$/.test(f.fixture.status.short);
+  const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16), trc = f => [f.teams.home, f.teams.away].some(x => XBIG.has(x.id) || GTRN.test(x.name || ""));
+  const pick = f => GBL[f.league.id] && ([203, 206, 2, 3, 848].includes(f.league.id) || GTOP.has(f.teams.home.id) || GTOP.has(f.teams.away.id));
+  const F = L.filter(f => pick(f) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+  const groups = []; for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 78, 61]) { const g = F.filter(f => f.league.id === lid); if (!g.length) continue;
+    groups.push({ n: GBL[lid], m: g.map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: f.goals.home, ga: f.goals.away, pen: f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty.home + "-" + f.score.penalty.away : "", tr: [2, 3, 848].includes(lid) && trc(f) ? 1 : 0 })) }); }
+  const lo = L.filter(f => XLO[f.league.id] && (t === "r" ? done(f) : f.fixture.status.short === "NS")).length;
+  return { t, d, groups, n: F.length, lo };
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[203, "Süper Lig"]]; // alleen Türkiye (op verzoek); andere competities weg = veel minder API-verbruik
@@ -1304,6 +1320,8 @@ export default {
     if (!ok || req.method !== "GET") return new Response("Forbidden", { status: 403, headers: cors });
     if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies|odds)/.test(u.pathname) || /^\/odds\/(live|mapping|bookmakers|bets)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
     { const m = /^\/players\/(topscorers|topassists|topyellowcards|topredcards)\?league=(\d+)&season=(\d+)$/.exec(path); if (m && (+m[2] === 205 || XLO[+m[2]] || (+m[2] > 550 && +m[2] < 600 && (await xLoFill(env), XLO[+m[2]])))) { try { const A = await lgAgg(env, ctx, +m[2], +m[3]); if (A.n) return new Response(JSON.stringify(lgTopJson(A, m[1], +m[2], +m[3])), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } }); } catch (e) {} } }
+    if (u.pathname === "/pub/gfx") { const t = u.searchParams.get("t") === "r" ? "r" : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
+      try { return new Response(JSON.stringify(await gfxData(env, t, d)), { headers: { ...cors, "content-type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=300" } }); } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: { ...cors, "content-type": "application/json" } }); } }
     if (path === "/fixtures?live=all" && env.LIVE) {
       try {
         const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last");
