@@ -341,6 +341,7 @@ async function xRoute(u, env) {
     try { const at = await xToken(env); const r = await fetch("https://api.x.com/2/users/me", { headers: { authorization: "Bearer " + at } }); const j = await r.json(); return new Response(JSON.stringify({ linked: true, user: j.data && j.data.username, cfg: await ffKv(env, "xcfg"), err: await ffKv(env, "xerr"), sent: Object.keys((await ffKv(env, "xp")) || {}).length }), { headers: H }); }
     catch (e) { return new Response(JSON.stringify({ linked: false, err: String(e.message).slice(0, 160) }), { headers: H }); }
   }
+  if (u.pathname === "/x/dha") { const on = u.searchParams.get("on") !== "0"; await ffKv(env, "xdhaoff", on ? 0 : 1); return new Response(JSON.stringify({ dha: on, st: await ffKv(env, "xdha") }), { headers: H }); }
   if (u.pathname === "/x/auto") { const on = u.searchParams.get("on") !== "0"; await ffKv(env, "xcfg", { off: !on }); return new Response(JSON.stringify({ auto: on }), { headers: H }); }
   if (u.pathname === "/x/preview") { // proef: tekst van een wedstrijd tonen zonder te posten
     const id = +u.searchParams.get("id"); const f = (await apiJ("/fixtures?id=" + id, env))[0]; if (!f) return new Response("{}", { headers: H });
@@ -689,6 +690,35 @@ async function xQuote(env) {
     try { await xPost(env, txt.slice(0, 280)); posted = 1; Q.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "quote " + String(e.message).slice(0, 200) }); }
   }
   Q.s = Q.s.slice(-150); await ffKv(env, "xq", Q);
+}
+// ---- DHA son dakika futbol: dha.com.tr/haberleri/futbol, yeni haber = başlık + link + "Kaynak: DHA" (eigenaar 9 dec 2026: elk voetbalnieuws)
+// Geen tekst van het artikel overnemen (alleen kop + link). Max 1 per minuut, max 20 per dag; eerste run = alleen zaaien. Uit: /x/dha?on=0
+const DHA_U = "https://www.dha.com.tr/haberleri/futbol";
+async function xDha(env) {
+  if (!env.X_CLIENT_ID) return;
+  const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
+  if ((await ffKv(env, "xdhaoff")) === 1) return;
+  const now = Date.now(); let D = (await ffKv(env, "xdha")) || null; if (D && now - (D.t || 0) < 55000) return;
+  let html = ""; try { const r = await fetch(DHA_U, { cf: { cacheTtl: 60 }, headers: { "user-agent": "Mozilla/5.0 (compatible; ScoreAtlasBot/1.0; +https://scoreatlas.org)", "accept-language": "tr-TR,tr;q=0.9" } }); if (!r.ok) { await ffKv(env, "xerr", { t: now, e: "dha http " + r.status }); return; } html = await r.text(); } catch (e) { return; }
+  const T = {};
+  for (const m of html.matchAll(/<a\b([^>]*?)href=["']((?:https?:\/\/(?:www\.)?dha\.com\.tr)?\/spor\/[a-z0-9-]+-(\d{6,}))\/?["']([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const id = +m[3], at = m[1] + " " + m[4], ta = /\btitle=["']([^"']{8,})["']/i.exec(at);
+    let ti = xqDec(ta ? ta[1] : m[5]).replace(/\s+/g, " ").trim();
+    if (ti.length < 12 || ti.length > 220) { const al = /<img[^>]*\balt=["']([^"']{12,220})["']/i.exec(m[5]); ti = al ? xqDec(al[1]).trim() : ""; }
+    const ln = "https://www.dha.com.tr/spor/" + m[2].split("/spor/")[1].replace(/\/$/, "");
+    if (ti && (!T[id] || ti.length > T[id].ti.length)) T[id] = { id, ti, ln };
+  }
+  const items = Object.values(T).sort((a, b) => a.id - b.id); if (!items.length) { await ffKv(env, "xerr", { t: now, e: "dha parse 0" }); return; }
+  const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10), mx = items[items.length - 1].id;
+  if (!D) { await ffKv(env, "xdha", { t: now, m: mx, d: day, n: 0 }); return; } // eerste keer: zaaien
+  D.t = now; if (D.d !== day) { D.d = day; D.n = 0; }
+  const nw = items.filter(x => x.id > D.m); let it = null;
+  if (nw.length) { it = nw.length > 4 ? nw[nw.length - 1] : nw[0]; D.m = nw.length > 4 ? mx : it.id; } // achterstand (storing): alleen de nieuwste
+  if (it && D.n < 20) {
+    let ti = it.ti; const room = 280 - 23 - "🔴 SON DAKİKA | \n\nKaynak: DHA ".length - 2; if (ti.length > room) ti = ti.slice(0, room).replace(/\s+\S*$/, "") + "…";
+    try { await xPost(env, "🔴 SON DAKİKA | " + ti + "\n\nKaynak: DHA " + it.ln); D.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
+  }
+  await ffKv(env, "xdha", D);
 }
 // ---- Baskı grafiği: canlı maçlarda her 2 dakikada istatistik anlık görüntüsü (şut, isabetli şut, korner, ceza sahası içi şut, topa sahip olma) ----
 const PML = new Set([203, 204, 205, 206, 2, 3, 848, 39, 140, 135, 78, 61, 88, 94, 144, 40, 179, 4, 5, 1, 9, 10, 11, 13]);
@@ -1049,7 +1079,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
