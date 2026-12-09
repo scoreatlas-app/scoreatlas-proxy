@@ -1120,6 +1120,7 @@ export default {
     const FIN = /[?&]_f=1(&|$)/.test(u.search);
     const path = FIN ? (u.pathname + u.search.replace(/([?&])_f=1(&|$)/, (m, a, b) => b ? a : "").replace(/[?&]$/, "")) : u.pathname + u.search;
     if (u.pathname === "/") return new Response("ScoreAtlas proxy OK", { headers: cors });
+    { const lm = /^\/logo\/(\d{1,7})\.png$/.exec(u.pathname); if (lm) { const ck = new Request("https://x.cache/logo/" + lm[1]); const cache = caches.default; let hit = await cache.match(ck); if (!hit) { const r = await fetch("https://media.api-sports.io/football/teams/" + lm[1] + ".png", { cf: { cacheTtl: 2592000 } }); if (!r.ok) return new Response("", { status: 404, headers: cors }); hit = new Response(await r.arrayBuffer(), { headers: { "content-type": "image/png", "Cache-Control": "public, max-age=2592000" } }); ctx.waitUntil(cache.put(ck, hit.clone())); } return new Response(hit.body, { headers: { ...cors, "content-type": "image/png", "Cache-Control": "public, max-age=2592000" } }); } }
     if (u.pathname === "/pm") { const id = parseInt(u.searchParams.get("f"), 10); let P = null; if (id) { try { P = await ffKv(env, "pm:" + id); } catch (e) {} } return new Response(JSON.stringify(P && P.s ? { s: P.s } : { s: [] }), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=30" } }); }
     if (u.pathname === "/usage" && u.searchParams.get("rl")) {
       // Diagnose: verzoeken per minuut per bron (laatste 15 min) + limietkoppen van API-Football
