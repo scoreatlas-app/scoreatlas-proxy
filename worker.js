@@ -807,7 +807,22 @@ async function xGoalStep(env) {
     const og = G && /Own/i.test(G.detail || ""), pen = G && /Penalty/i.test(G.detail || ""), wn = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") : "";
     const wl = !wn ? dk(m) + " gol geldi." : og ? dk(m) + " " + wn + " kendi kalesine attı." : pen ? pk([wn + ", " + dk(m) + " penaltıdan affetmedi.", dk(m) + " penaltıyı " + wn + " gole çevirdi."], sd) : pk(["Golü " + dk(m) + " " + wn + " attı.", wn + " " + dk(m) + " ağları havalandırdı!", dk(m) + " " + wn + " topu filelere gönderdi!", wn + " affetmedi! " + dk(m) + " top ağlarda."], sd);
     const hd = ((fb || trc) ? pk(["GOOOOOOL! ⚽🔥", "GOOOOOOOOL! ⚽⚽", "GOOOOL GOOOOL! 🔥⚽", "GOOOOOOL! 🥅🔥"], sd) : pk(["GOOOL! ⚽", "GOOOOL! ⚽🔥", "GOOOOL! 🥅"], sd)) + "\n" + stt + (eu && trc ? " 🇹🇷" : "");
-    const txt = hd + "\n\n" + wl + "\n\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name);
+    // Arka arkaya goller (≤5 dk arayla, en fazla 4): UCL-tarzı liste "Ev 0-1 Dep ⏱️ (2')" + 🤯
+    let qt = null;
+    if (G && GL.length === hg + ag && hg + ag >= 2) {
+      const mn = e => (e.time.elapsed | 0) + (e.time.extra | 0), N = hg + ag - 1; let k = N;
+      while (k > 0 && N - k < 3 && mn(GL[k]) - mn(GL[k - 1]) <= 5) k--;
+      if (k < N) {
+        const hs = e => { const home = e.team && e.team.id === f.teams.home.id; return /Own/i.test(e.detail || "") ? !home : home; };
+        const ch = GL.slice(k); let h = hg, a = ag; for (const e of ch) hs(e) ? h-- : a--;
+        if (h >= 0 && a >= 0) {
+          const rows = []; for (const e of ch) { hs(e) ? h++ : a++; rows.push(f.teams.home.name + " " + h + "-" + a + " " + f.teams.away.name + " ⏱️ (" + e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "')"); }
+          const span = Math.max(1, mn(ch[ch.length - 1]) - mn(ch[0]));
+          qt = hd.split("\n")[0] + "\n\n" + rows.join("\n") + "\n\n" + pk(["🤯", "🤯 " + span + " dakikada " + ch.length + " gol!", "😱 Ne oluyor burada!", "🤯 Nefes almaya vakit yok!"], sd) + "\n\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name);
+        }
+      }
+    }
+    const txt = qt || (hd + "\n\n" + wl + "\n\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name));
     try { await xPost(env, txt.slice(0, 280)); sent++; } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
