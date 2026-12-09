@@ -310,7 +310,7 @@ async function xPost(env, text, reply, media) {
 async function xRoute(u, env) {
   const H = { "content-type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, key = u.searchParams.get("k") || "";
   const ok = env.X_BOT_KEY && key === env.X_BOT_KEY;
-  if (u.pathname === "/x/ss") { const D = (await ffKv(env, "xsd")) || {}, o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, fb: !!v.fb, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; return new Response(JSON.stringify(o), { headers: H }); }
+  if (u.pathname === "/x/ss") { const D = Object.assign({}, (await ffKv(env, "xsd")) || {}, (await ffKv(env, "xlu")) || {}), o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, fb: !!v.fb, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; return new Response(JSON.stringify(o), { headers: H }); }
   if (!env.X_CLIENT_ID || !env.X_CLIENT_SECRET) return new Response(JSON.stringify({ err: "X_CLIENT_ID/X_CLIENT_SECRET ontbreken" }), { headers: H });
   if (u.pathname === "/x/login") {
     if (!ok) return new Response("forbidden", { status: 403 });
@@ -560,18 +560,26 @@ async function xAuto(env) {
       const id = f.fixture.id; if (P["ft" + id] || !/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue;
       if (now - f.fixture.timestamp * 1000 > 6 * 36e5) { await note("ft" + id); continue; } // te oud (bv. eerste keer aanzetten)
       const d = (await apiJ("/fixtures?id=" + id, env))[0] || f;
-      await xPost(env, xFT(d)); await note("ft" + id); sent++;
+      try { await xPost(env, xFT(d)); await note("ft" + id); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "ft " + String(e.message).slice(0, 200) }); }
     }
-    // 2) opstellingen ~1 uur vooraf: grote Turkse clubs + Turkse clubs/alle duels in Europa (CL)
-    for (const f of mine) {
+    // 2) opstellingen ~1 uur vooraf: Turkse clubs EERST (FB, GS, BJK, TS, dan andere Turkse clubs), daarna overige CL-duels
+    const TRC = /Fenerbah|Galatasaray|Be[sş]ikta[sş]|Trabzon|Ba[sş]ak[sş]ehir|Samsunspor|G[oö]ztepe|Kas[ıi]mpa[sş]a|Rizespor|Konyaspor|Alanyaspor|Antalyaspor|Kayserispor|Sivasspor|Eyüpspor|Gaziantep|Kocaelispor|Gen[cç]lerbirli[gğ]i/i;
+    const prio = f => [f.teams.home, f.teams.away].some(t => t.id === 611) ? 0 : [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) ? 1 : [f.teams.home, f.teams.away].some(t => TRC.test(t.name || "")) ? 2 : 3;
+    const SD = (await ffKv(env, "xlu")) || {}; let sdc = false;
+    for (const f of mine.slice().sort((a, b) => prio(a) - prio(b) || a.fixture.timestamp - b.fixture.timestamp)) {
       if (sent >= 2) break;
       const id = f.fixture.id, t = f.fixture.timestamp * 1000; if (P["lu" + id] || f.fixture.status.short !== "NS" || t - now > 80 * 60000 || t - now < 0) continue;
-      const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id === 203 && /^Amed/i.test(t.name || ""))); if (!big && f.league.id === 203) continue;
-      if (f.league.id !== 203 && !big && f.league.id !== 2) continue;
-      const lu = await apiJ("/fixtures/lineups?fixture=" + id, env); if (!lu || lu.length < 2 || !(lu[0].startXI || []).length) continue;
-      const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} }
-      await note("lu" + id); sent++;
+      const tr = prio(f) < 3, big = prio(f) < 2 || (f.league.id === 203 && [f.teams.home, f.teams.away].some(t => /^Amed/i.test(t.name || "")));
+      if (f.league.id === 203 && !big) continue;
+      if (f.league.id !== 203 && !tr && f.league.id !== 2) continue;
+      let lu = null; try { lu = await apiJ("/fixtures/lineups?fixture=" + id, env); } catch (e) {}
+      const sk = "lu" + id, st = SD[sk] || { n: 0 };
+      if (!lu || lu.length < 2 || !(lu[0].startXI || []).length || !(lu[1].startXI || []).length) { if (!st.w) { st.w = 1; st.e = "kadro henüz yok"; SD[sk] = st; sdc = true; } continue; }
+      try { const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} } st.ok = (r && r.id) || 1; st.e = ""; await note("lu" + id); sent++; }
+      catch (e) { st.n++; st.e = String(e.message).slice(0, 200); await ffKv(env, "xerr", { t: now, e: "lu " + f.teams.home.name + "-" + f.teams.away.name + " " + st.e }); if (st.n >= 6) await note("lu" + id); }
+      SD[sk] = st; sdc = true;
     }
+    if (sdc) { for (const k of Object.keys(SD)) if (!mine.some(f => "lu" + f.fixture.id === k)) delete SD[k]; await ffKv(env, "xlu", SD); }
     // 1b) Zuid-Amerika (Spaans/Portugees)
     try { sent = await xSA(env, P, note, sent); } catch (e) {}
     try { sent = await xNL(env, P, note, sent); } catch (e) {}
