@@ -573,9 +573,9 @@ async function xAuto(env) {
       const tr = prio(f) < 3, big = prio(f) < 2 || (f.league.id === 203 && [f.teams.home, f.teams.away].some(t => /^Amed/i.test(t.name || "")));
       if (f.league.id === 203 && !big) continue;
       if (f.league.id !== 203 && !tr && f.league.id !== 2) continue;
-      let lu = null; try { lu = await apiJ("/fixtures/lineups?fixture=" + id, env); } catch (e) {}
+      let lu = null, le = ""; try { lu = await apiJ("/fixtures/lineups?fixture=" + id, env); } catch (e) { le = String(e.message).slice(0, 120); }
       const sk = "lu" + id, st = SD[sk] || { n: 0 };
-      if (!lu || lu.length < 2 || !(lu[0].startXI || []).length || !(lu[1].startXI || []).length) { if (!st.w) { st.w = 1; st.e = "kadro henüz yok"; SD[sk] = st; sdc = true; } continue; }
+      if (!lu || lu.length < 2 || !(lu[0].startXI || []).length || !(lu[1].startXI || []).length) { const m = new Date(now + 3 * 36e5).toISOString().slice(11, 16) + " " + (le || "kadro henüz yok (" + (lu ? lu.length : 0) + ")"); if (st.e !== m) { st.e = m; SD[sk] = st; sdc = true; } continue; }
       try { const [t1, t2] = xLU(f, lu); const r = await xPost(env, t1); if (r && r.id) { try { await xPost(env, t2, r.id); } catch (e) {} } st.ok = (r && r.id) || 1; st.e = ""; await note("lu" + id); sent++; }
       catch (e) { st.n++; st.e = String(e.message).slice(0, 200); await ffKv(env, "xerr", { t: now, e: "lu " + f.teams.home.name + "-" + f.teams.away.name + " " + st.e }); if (st.n >= 6) await note("lu" + id); }
       SD[sk] = st; sdc = true;
