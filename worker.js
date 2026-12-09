@@ -681,6 +681,29 @@ async function xQuote(env) {
   }
   Q.s = Q.s.slice(-150); await ffKv(env, "xq", Q);
 }
+// ---- Baskı grafiği: canlı maçlarda her 2 dakikada istatistik anlık görüntüsü (şut, isabetli şut, korner, ceza sahası içi şut, topa sahip olma) ----
+const PML = new Set([203, 204, 205, 206, 2, 3, 848, 39, 140, 135, 78, 61, 88, 94, 144, 40, 179, 4, 5, 1, 9, 10, 11, 13]);
+async function pmStep(env) {
+  if (!env.LIVE || !bgOk()) return;
+  let L = null; try { const lr = await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/last"); const lj = await lr.json(); if (lj.t && Date.now() - lj.t < 70000 && lj.txt) L = JSON.parse(lj.txt).response || []; } catch (e) {}
+  if (!L) return;
+  const mn = Math.floor(Date.now() / 60000);
+  const pick = L.filter(f => f.league && (PML.has(f.league.id) || XLO[f.league.id]) && ["1H", "2H", "ET", "HT", "P"].includes(f.fixture.status.short) && (f.fixture.id + mn) % 2 === 0).slice(0, 18);
+  for (const f of pick) {
+    if (!bgOk()) break;
+    const id = f.fixture.id, el = f.fixture.status.elapsed || 0, ht = f.fixture.status.short === "HT";
+    let st; try { st = await apiJ("/fixtures/statistics?fixture=" + id, env); } catch (e) { continue; }
+    if (!Array.isArray(st) || st.length < 2) continue;
+    const side = t => { const o = {}; (t.statistics || []).forEach(x => o[x.type] = x.value); const n = k => parseInt(o[k], 10) || 0; return [n("Total Shots"), n("Shots on Goal"), n("Corner Kicks"), n("Shots insidebox"), parseInt(o["Ball Possession"], 10) || 0]; };
+    const hi = st[0].team && st[0].team.id === f.teams.home.id ? 0 : 1, H = side(st[hi]), A = side(st[1 - hi]);
+    let P = null; try { P = await ffKv(env, "pm:" + id); } catch (e) {}
+    P = P && Array.isArray(P.s) ? P : { s: [] };
+    const last = P.s[P.s.length - 1], row = [ht ? 45 : el, ...H, ...A];
+    if (last && last.join() === row.join()) continue;
+    if (last && row[0] < last[0]) continue;
+    P.s.push(row); P.t = Date.now(); await ffKv(env, "pm:" + id, P);
+  }
+}
 async function xGoalStep(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
   await xLoFill(env);
@@ -1017,7 +1040,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -1039,6 +1062,7 @@ export default {
     const FIN = /[?&]_f=1(&|$)/.test(u.search);
     const path = FIN ? (u.pathname + u.search.replace(/([?&])_f=1(&|$)/, (m, a, b) => b ? a : "").replace(/[?&]$/, "")) : u.pathname + u.search;
     if (u.pathname === "/") return new Response("ScoreAtlas proxy OK", { headers: cors });
+    if (u.pathname === "/pm") { const id = parseInt(u.searchParams.get("f"), 10); let P = null; if (id) { try { P = await ffKv(env, "pm:" + id); } catch (e) {} } return new Response(JSON.stringify(P && P.s ? { s: P.s } : { s: [] }), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=30" } }); }
     if (u.pathname === "/usage" && u.searchParams.get("rl")) {
       // Diagnose: verzoeken per minuut per bron (laatste 15 min) + limietkoppen van API-Football
       const H = { "content-type": "application/json", "Cache-Control": "no-store", ...cors };
