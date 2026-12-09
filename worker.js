@@ -691,7 +691,7 @@ async function xQuote(env) {
   }
   Q.s = Q.s.slice(-150); await ffKv(env, "xq", Q);
 }
-// ---- DHA son dakika futbol: dha.com.tr/haberleri/futbol, yeni haber = başlık + link + "Kaynak: DHA" (eigenaar 9 dec 2026: elk voetbalnieuws)
+// ---- DHA son dakika futbol: dha.com.tr/haberleri/futbol, yeni haber = alleen kop + "Kaynak: DHA" (geen link) (eigenaar 9 dec 2026: elk voetbalnieuws)
 // Geen tekst van het artikel overnemen (alleen kop + link). Max 1 per minuut, max 20 per dag; eerste run = alleen zaaien. Uit: /x/dha?on=0
 const DHA_U = "https://www.dha.com.tr/haberleri/futbol";
 async function xDha(env) {
@@ -715,8 +715,8 @@ async function xDha(env) {
   const nw = items.filter(x => x.id > D.m); let it = null;
   if (nw.length) { it = nw.length > 4 ? nw[nw.length - 1] : nw[0]; D.m = nw.length > 4 ? mx : it.id; } // achterstand (storing): alleen de nieuwste
   if (it && D.n < 20) {
-    let ti = it.ti; const room = 280 - 23 - "🔴 SON DAKİKA | \n\nKaynak: DHA ".length - 2; if (ti.length > room) ti = ti.slice(0, room).replace(/\s+\S*$/, "") + "…";
-    try { await xPost(env, "🔴 SON DAKİKA | " + ti + "\n\nKaynak: DHA " + it.ln); D.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
+    let ti = it.ti; const room = 280 - "🔴 SON DAKİKA | \n\nKaynak: DHA".length - 2; if (ti.length > room) ti = ti.slice(0, room).replace(/\s+\S*$/, "") + "…";
+    try { await xPost(env, "🔴 SON DAKİKA | " + ti + "\n\nKaynak: DHA"); D.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
   }
   await ffKv(env, "xdha", D);
 }
