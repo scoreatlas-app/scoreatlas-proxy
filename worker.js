@@ -686,7 +686,7 @@ async function xQuote(env) {
     if (!m || !it.pd || now - it.pd > 3 * 36e5) continue;
     if (!XQT.test(it.ti + " " + it.ds) || !XQPOST.test(it.ti + " " + it.ds)) continue;
     const q = m[2].replace(/^["“]|["”]$/g, "").replace(/\.$/, "");
-    const txt = "🎙️ " + m[1] + ":\n\n\"" + q + "\"\n\nKaynak: AA";
+    const txt = "🎙️ " + m[1] + ":\n\n\"" + q + "\"";
     try { await xPost(env, txt.slice(0, 280)); posted = 1; Q.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "quote " + String(e.message).slice(0, 200) }); }
   }
   Q.s = Q.s.slice(-150); await ffKv(env, "xq", Q);
@@ -715,8 +715,8 @@ async function xDha(env) {
   const nw = items.filter(x => x.id > D.m); let it = null;
   if (nw.length) { it = nw.length > 4 ? nw[nw.length - 1] : nw[0]; D.m = nw.length > 4 ? mx : it.id; } // achterstand (storing): alleen de nieuwste
   if (it && D.n < 20) {
-    let ti = it.ti; const room = 280 - "🔴 SON DAKİKA | \n\nKaynak: DHA".length - 2; if (ti.length > room) ti = ti.slice(0, room).replace(/\s+\S*$/, "") + "…";
-    try { await xPost(env, "🔴 SON DAKİKA | " + ti + "\n\nKaynak: DHA"); D.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
+    let ti = it.ti; const room = 280 - "🔴 SON DAKİKA | ".length - 2; if (ti.length > room) ti = ti.slice(0, room).replace(/\s+\S*$/, "") + "…";
+    try { await xPost(env, "🔴 SON DAKİKA | " + ti); D.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
   }
   await ffKv(env, "xdha", D);
 }
