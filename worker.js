@@ -788,8 +788,8 @@ async function xGoalStep(env) {
     if (pv == null) { S[id] = { k: key, r: RC.length, p: MP.length }; ch = true; continue; } // eerste keer: alleen onthouden
     const o = typeof pv === "string" ? { k: pv, r: RC.length, p: MP.length } : pv, L2a = XLG[f.league.id] || XLO[f.league.id], tg = L2a[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name), sc0 = f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name;
     const mm = e => e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", pn = e => String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "");
-    if (!lo && RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; const tn = (e.team && e.team.name) || "", nr = RC.filter(x => x.team && e.team && x.team.id === e.team.id).length; try { await xPost(env, (pk([tn + " " + (11 - nr) + " kişi kaldı. 🟥", "Kırmızı kart! " + tn + " " + (11 - nr) + " kişi.", "🟥 " + tn + " eksik kaldı."], id + RC.length) + "\n\n" + dk(mm(e)) + " " + pn(e) + (/Second/i.test(e.detail || "") ? " ikinci sarıdan" : "") + " oyundan atıldı.\n\n" + sc0 + "\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
-    if (!lo && MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; try { await xPost(env, (pk(["❌ Penaltı kaçtı!", "Beyaz noktadan gol çıkmadı. 🧤", "Penaltıda gol yok! 😮"], id + MP.length) + "\n\n" + dk(mm(e)) + " " + pn(e) + " penaltıdan yararlanamadı.\n\n" + sc0 + "\n" + tg).slice(0, 280)); sent++; } catch (x) {} }
+    if (!lo && RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; const tn = (e.team && e.team.name) || "", nr = RC.filter(x => x.team && e.team && x.team.id === e.team.id).length; try { await xPost(env, (pk([tn + " " + (11 - nr) + " kişi kaldı. 🟥", "Kırmızı kart! " + tn + " " + (11 - nr) + " kişi.", "🟥 " + tn + " eksik kaldı."], id + RC.length) + "\n\n" + dk(mm(e)) + " " + pn(e) + (/Second/i.test(e.detail || "") ? " ikinci sarıdan" : "") + " oyundan atıldı.\n\n" + sc0).slice(0, 280)); sent++; } catch (x) {} }
+    if (!lo && MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; try { await xPost(env, (pk(["❌ Penaltı kaçtı!", "Beyaz noktadan gol çıkmadı. 🧤", "Penaltıda gol yok! 😮"], id + MP.length) + "\n\n" + dk(mm(e)) + " " + pn(e) + " penaltıdan yararlanamadı.\n\n" + sc0).slice(0, 280)); sent++; } catch (x) {} }
     o.r = RC.length; o.p = MP.length;
     if (prev === key) { S[id] = o; ch = true; continue; }
     const [ph, pa] = prev.split("-").map(Number);
@@ -822,11 +822,11 @@ async function xGoalStep(env) {
         if (h >= 0 && a >= 0) {
           const rows = []; for (const e of ch) { hs(e) ? h++ : a++; rows.push(f.teams.home.name + " " + h + "-" + a + " " + f.teams.away.name + " ⏱️ (" + e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "')"); }
           const span = Math.max(1, mn(ch[ch.length - 1]) - mn(ch[0]));
-          qt = hd.split("\n")[0] + "\n\n" + rows.join("\n") + "\n\n" + pk(["🤯", "🤯 " + span + " dakikada " + ch.length + " gol!", "😱 Ne oluyor burada!", "🤯 Nefes almaya vakit yok!"], sd) + "\n\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name);
+          qt = hd.split("\n")[0] + "\n\n" + rows.join("\n") + "\n\n" + pk(["🤯", "🤯 " + span + " dakikada " + ch.length + " gol!", "😱 Ne oluyor burada!", "🤯 Nefes almaya vakit yok!"], sd);
         }
       }
     }
-    const txt = qt || (hd + "\n\n" + wl + "\n\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name + "\n" + L2[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name));
+    const txt = qt || (hd + "\n\n" + wl + "\n\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name);
     try { await xPost(env, txt.slice(0, 280)); sent++; } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
