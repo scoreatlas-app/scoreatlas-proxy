@@ -680,10 +680,13 @@ async function xQuote(env) {
   const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m => { const g = k => { const x = new RegExp("<" + k + "[^>]*>([\\s\\S]*?)<\\/" + k + ">").exec(m[1]); return x ? xqDec(x[1]) : ""; }; return { ti: g("title"), ln: g("link") || g("guid"), ds: g("description"), pd: Date.parse(g("pubDate")) || 0 }; }).filter(x => x.ti && x.ln);
   const first = !Q; Q = Q || { s: [], d: "", n: 0 }; Q.t = now; const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10); if (Q.d !== day) { Q.d = day; Q.n = 0; }
   const seen = new Set(Q.s); let posted = 0;
+  // Huidige trainers van FB/GS/BJK/TS: koppen als "Emre Belözoğlu: ..." herkennen
+  const CN = []; for (const [tid, tn] of [[611, "Fenerbahçe"], [645, "Galatasaray"], [549, "Beşiktaş"], [998, "Trabzonspor"]]) { try { const cs = await capi(env, "/coachs?team=" + tid, 43200); for (const c of cs || []) { if (!(c.career || []).some(k => k.team && k.team.id === tid && !k.end)) continue; const full = ((c.firstname || "") + " " + (c.lastname || "")).trim(); for (const n of [full, c.name]) if (n) CN.push({ n: n.toLocaleLowerCase("tr"), label: tn + " Teknik Direktörü " + full }); } } catch (e) {} }
   for (const it of items) {
     if (seen.has(it.ln)) continue; seen.add(it.ln); Q.s.push(it.ln);
     if (first || posted || Q.n >= 6) continue;
-    const m = /^(.{2,60}?\s(?:Teknik Direktörü|teknik direktörü)\s[^:]{3,40}):\s*(.{8,})$/.exec(it.ti);
+    let m = /^(.{2,60}?\s(?:Teknik Direktörü|teknik direktörü)\s[^:]{3,40}):\s*(.{8,})$/.exec(it.ti);
+    if (!m) { const c = /^([^:]{4,40}):\s*(.{8,})$/.exec(it.ti); const k = c && CN.find(x => c[1].trim().toLocaleLowerCase("tr") === x.n); if (k) m = [c[0], k.label, c[2]]; }
     if (!m || !it.pd || now - it.pd > 3 * 36e5) continue;
     if (!XQT.test(it.ti + " " + it.ds) || !XQPOST.test(it.ti + " " + it.ds)) continue;
     const q = m[2].replace(/^["“]|["”]$/g, "").replace(/\.$/, "");
