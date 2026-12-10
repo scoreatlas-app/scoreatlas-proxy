@@ -68,7 +68,7 @@ async function hlFeed(h) {
   const id = await hlChan(h); if (!id) return { h, id: "", v: [] };
   const x = await hlGet("https://www.youtube.com/feeds/videos.xml?channel_id=" + id, 900);
   const an = (x.match(/<author>\s*<name>([^<]*)<\/name>/) || [])[1] || h;
-  const v = [...x.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(e => ({ v: (e[1].match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1], t: (e[1].match(/<title>([^<]*)<\/title>/) || [])[1] || "", p: Date.parse((e[1].match(/<published>([^<]*)<\/published>/) || [])[1] || "") || 0 })).filter(e => e.v).map(e => ({ ...e, t: e.t.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">") }));
+  const v = [...x.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(e => ({ v: (e[1].match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1], t: (e[1].match(/<title>([^<]*)<\/title>/) || [])[1] || "", p: Date.parse((e[1].match(/<published>([^<]*)<\/published>/) || [])[1] || "") || 0, w: +((e[1].match(/<media:statistics views="(\d+)"/) || [])[1] || 0), s: /youtube\.com\/shorts\//.test(e[1]) ? 1 : 0 })).filter(e => e.v).map(e => ({ ...e, t: e.t.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">") }));
   return { h, id, c: an.replace(/&amp;/g, "&"), v };
 }
 
@@ -111,6 +111,17 @@ async function hlFind(q) {
       if (hlTeam(q.h, t) && hlTeam(q.a, t) && hlYr(e.t, q.ts)) out.push({ v: e.v, t: e.t, c: f.c, cid: f.id, p: e.p });
     }
   }
+  return out;
+}
+// ---- Keşfet: son videolar van officiële kanalen (alleen YouTube-insluiting) ----
+const VIDC = { uefa: ["UEFA", "UCyGa1YEx9ST66rYrJTGIKOw"], trt: ["TRT Spor", "@trtspor"], bein: ["beIN SPORTS Türkiye", BTR] };
+async function vidList() {
+  const c = caches.default, key = new Request("https://x.cache/vid/v1");
+  const hit = await c.match(key); if (hit) return hit.text();
+  const FS = await Promise.all(Object.entries(VIDC).map(async ([k, [n, h]]) => { try { const f = await hlFeed(h); return f.v.map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k, c: n })); } catch (e) { return []; } }));
+  const now = Date.now(), L = FS.flat().filter(e => e.v && now - e.p < 14 * 864e5).sort((a, b) => b.p - a.p).slice(0, 90);
+  const out = JSON.stringify({ t: now, ch: Object.entries(VIDC).map(([k, [n]]) => ({ k, n })), v: L });
+  if (L.length) await c.put(key, new Response(out, { headers: { "Cache-Control": "public, max-age=900" } }));
   return out;
 }
 // Speelt de video echt in de regio van de bezoeker? De Worker draait in een Cloudflare-locatie vlak bij de bezoeker,
@@ -1415,6 +1426,10 @@ export default {
       if (!L.length) return new Response("{}", { headers: H });
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/nws-add?k=" + encodeURIComponent(L.join(","))));
       return new Response('{"ok":1}', { headers: H });
+    }
+    if (u.pathname === "/vid") {
+      let out = '{"v":[]}'; try { out = await vidList(); } catch (e) {}
+      return new Response(out, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=600" } });
     }
     if (u.pathname === "/scout") {
       // Scout: jonge talenten (max. 21 jaar) uit topcompetities, berekend uit seizoensstatistieken
