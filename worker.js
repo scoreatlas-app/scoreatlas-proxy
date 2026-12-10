@@ -721,9 +721,13 @@ async function xDha(env) {
   D.t = now; if (D.d !== day) { D.d = day; D.n = 0; }
   const nw = items.filter(x => x.id > D.m); let it = null;
   if (nw.length) { it = nw.length > 4 ? nw[nw.length - 1] : nw[0]; D.m = nw.length > 4 ? mx : it.id; } // achterstand (storing): alleen de nieuwste
+  // Gece (01:00-08:59 TSİ) atılmaz: o saatlerde DHA dünkü haberleri/açıklamaları yeniden yayınlıyor. Aynı kişinin açıklaması 20 saat içinde tekrar atılmaz.
+  const hTr = new Date(now + 3 * 36e5).getUTCHours(), spk = it && /^([^:]{3,40}):/.exec(it.ti), sk = spk ? spk[1].trim().toLocaleLowerCase("tr") : "";
+  D.sp = D.sp || {}; for (const k in D.sp) if (now - D.sp[k] > 72e6) delete D.sp[k];
+  if (it && (hTr >= 1 && hTr < 9 || (sk && D.sp[sk]))) it = null;
   if (it && D.n < 20) {
-    let ti = it.ti; const room = 280 - "🔴 SON DAKİKA | ".length - 2; if (ti.length > room) ti = ti.slice(0, room).replace(/\s+\S*$/, "") + "…";
-    try { await xPost(env, "🔴 SON DAKİKA | " + ti); D.n++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
+    let ti = it.ti.replace(/^([^:]{3,40}):\s*/, "$1: "); if (ti.length > 278) ti = ti.slice(0, 278).replace(/\s+\S*$/, "") + "…";
+    try { await xPost(env, ti); D.n++; if (sk) D.sp[sk] = now; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
   }
   await ffKv(env, "xdha", D);
 }
