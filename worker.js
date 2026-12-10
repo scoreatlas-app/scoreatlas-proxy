@@ -851,7 +851,7 @@ async function xGoalStep(env) {
       const bk = "b" + f.fixture.id; if (A[bk] == null) { A[bk] = AG.length; A["a" + f.fixture.id] = (f.events || []).filter(e => e.type === "Goal" && /G[üu]ler/i.test((e.assist && e.assist.name) || "")).length; ach = true; continue; } // basislijn bij eerste keer zien
       if (AG.length > A[bk] && sent < 5) {
         const e = AG[AG.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
-        const tx = pk(["GOOOOOL! ⚽🔥\nArda Güler golünü attı! 🇹🇷", "GOOOOOOL! 🇹🇷\nArda Güler ağları buldu!", "GOOOOL GOOOOL! ⚽\nVe Arda Güler! 🇹🇷"], f.fixture.id + AG.length) + "\n\n" + dk(m) + (/Penalty/i.test(e.detail || "") ? ", penaltıdan." : ".") + "\n" + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + " · " + ln + "\n\n#ArdaGüler #RealMadrid";
+        const tx = "⚽ GOL | Real Madrid\nArda Güler" + (/Penalty/i.test(e.detail || "") ? " (p)" : "") + " " + m + "\n" + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n\n#RealMadrid #ArdaGüler";
         try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda " + String(x.message).slice(0, 200) }); }
       }
       if (AG.length !== A[bk]) { A[bk] = AG.length; ach = true; }
@@ -914,7 +914,10 @@ async function xGoalStep(env) {
         }
       }
     }
-    const txt = qt || (hd + "\n\n" + wl + "\n\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name);
+    // Alleen de feiten, geen commentaar: zoals de ScoreAtlas-melding (club, maker, minuut, stand)
+    const bigL = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || eu;
+    const txt = "⚽ GOL | " + sc.name + "\n" + (who ? who + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
+      + (bigL ? "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" : "") + "\n\n" + [xTag(sc.name), L2 && L2[1]].filter(Boolean).join(" ");
     try { await xPost(env, txt.slice(0, 280)); sent++; } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
