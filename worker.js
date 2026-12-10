@@ -326,7 +326,7 @@ async function xPost(env, text, reply, media) {
 async function xRoute(u, env) {
   const H = { "content-type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, key = u.searchParams.get("k") || "";
   const ok = env.X_BOT_KEY && key === env.X_BOT_KEY;
-  if (u.pathname === "/x/ss") { const D = Object.assign({}, (await ffKv(env, "xsd")) || {}, (await ffKv(env, "xlu")) || {}), o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, fb: !!v.fb, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; return new Response(JSON.stringify(o), { headers: H }); }
+  if (u.pathname === "/x/ss") { const D = Object.assign({}, (await ffKv(env, "xsd")) || {}, (await ffKv(env, "xlu")) || {}), o = {}; for (const [k, v] of Object.entries(D)) o[k] = { ok: !!v.ok, fb: !!v.fb, n: v.n, e: v.ok ? "" : String(v.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 160) }; { const xe = await ffKv(env, "xerr"); if (xe) o._err = { t: xe.t ? new Date(xe.t).toISOString() : "", e: String(xe.e || "").replace(/[A-Za-z0-9_-]{30,}/g, "…").slice(0, 200) }; } return new Response(JSON.stringify(o), { headers: H }); }
   if (!env.X_CLIENT_ID || !env.X_CLIENT_SECRET) return new Response(JSON.stringify({ err: "X_CLIENT_ID/X_CLIENT_SECRET ontbreken" }), { headers: H });
   if (u.pathname === "/x/login") {
     if (!ok) return new Response("forbidden", { status: 403 });
