@@ -571,12 +571,13 @@ async function xAuto(env) {
     const TRC = /Fenerbah|Galatasaray|Be[sş]ikta[sş]|Trabzon|Ba[sş]ak[sş]ehir|Samsunspor|G[oö]ztepe|Kas[ıi]mpa[sş]a|Rizespor|Konyaspor|Alanyaspor|Antalyaspor|Kayserispor|Sivasspor|Eyüpspor|Gaziantep|Kocaelispor|Gen[cç]lerbirli[gğ]i/i;
     const prio = f => [f.teams.home, f.teams.away].some(t => t.id === 611) ? 0 : [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) ? 1 : [f.teams.home, f.teams.away].some(t => TRC.test(t.name || "")) ? 2 : 3;
     const SD = (await ffKv(env, "xlu")) || {}; let sdc = false;
-    for (const f of mine.slice().sort((a, b) => prio(a) - prio(b) || a.fixture.timestamp - b.fixture.timestamp)) {
+    const loBig = L.filter(f => XLO[f.league.id] && (XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || ""))); // 2./3. Lig: büyük kulüplerin kadroları da
+    for (const f of mine.concat(loBig).sort((a, b) => prio(a) - prio(b) || a.fixture.timestamp - b.fixture.timestamp)) {
       if (sent >= 2) break;
       const id = f.fixture.id, t = f.fixture.timestamp * 1000; if (P["lu" + id] || !["NS", "1H"].includes(f.fixture.status.short) || t - now > 80 * 60000 || now - t > 12 * 60000) continue;
       const tr = prio(f) < 3, big = prio(f) < 2 || (f.league.id === 203 && [f.teams.home, f.teams.away].some(t => /^Amed/i.test(t.name || "")));
       if (f.league.id === 203 && !big) continue;
-      if (f.league.id !== 203 && !tr && f.league.id !== 2) continue;
+      if (f.league.id !== 203 && !tr && f.league.id !== 2 && !XLO[f.league.id]) continue;
       let lu = null, le = ""; try { lu = await apiJ("/fixtures/lineups?fixture=" + id, env); } catch (e) { le = String(e.message).slice(0, 120); }
       const sk = "lu" + id, st = SD[sk] || { n: 0 };
       if (!lu || lu.length < 2 || !(lu[0].startXI || []).length || !(lu[1].startXI || []).length) { const m = new Date(now + 3 * 36e5).toISOString().slice(11, 16) + " " + (le || "kadro henüz yok (" + (lu ? lu.length : 0) + ")"); if (st.e !== m) { st.e = m; SD[sk] = st; sdc = true; } continue; }
@@ -584,7 +585,7 @@ async function xAuto(env) {
       catch (e) { st.n++; st.e = String(e.message).slice(0, 200); await ffKv(env, "xerr", { t: now, e: "lu " + f.teams.home.name + "-" + f.teams.away.name + " " + st.e }); if (st.n >= 6) await note("lu" + id); }
       SD[sk] = st; sdc = true;
     }
-    if (sdc) { for (const k of Object.keys(SD)) if (!mine.some(f => "lu" + f.fixture.id === k)) delete SD[k]; await ffKv(env, "xlu", SD); }
+    if (sdc) { for (const k of Object.keys(SD)) if (!mine.concat(loBig).some(f => "lu" + f.fixture.id === k)) delete SD[k]; await ffKv(env, "xlu", SD); }
     // 1b) Zuid-Amerika (Spaans/Portugees)
     try { sent = await xSA(env, P, note, sent); } catch (e) {}
     try { sent = await xNL(env, P, note, sent); } catch (e) {}
