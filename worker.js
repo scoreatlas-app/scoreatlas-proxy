@@ -125,25 +125,29 @@ async function vidClubs(env) {
   let tried = 0, ch = false;
   for (const t of T) {
     if (M[t.id] && (M[t.id].id || Date.now() - (M[t.id].t || 0) < 7 * 864e5)) continue;
-    if (FIX[t.id]) { M[t.id] = { id: await hlChan(FIX[t.id]).catch(() => ""), n: t.name, t: Date.now() }; ch = true; continue; }
-    if (tried >= 4) continue; tried++;
+    if (FIX[t.id]) { if (tried >= 1) continue; tried++; M[t.id] = { id: await hlChan(FIX[t.id]).catch(() => ""), n: t.name, t: Date.now() }; ch = true; continue; }
+    if (tried >= 1) continue; tried++;
     let id = "";
     try { const L = await hlSearch(t.name + " resmi youtube kanalı"); const hit = L.find(e => e.vf && e.cid && hlTeam(t.name, hlN(e.c)) && !/\b(fan|fans|taraftar|haber|news|radyo|radio|tv|gazete)\b/.test(hlN(e.c))); if (hit) id = hit.cid; } catch (e) {}
     M[t.id] = { id, n: t.name, t: Date.now() }; ch = true;
   }
-  if (ch) await c.put(key, new Response(JSON.stringify(M), { headers: { "Cache-Control": "public, max-age=2592000" } }));
+  if (ch) { try { await c.put(key, new Response(JSON.stringify(M), { headers: { "Cache-Control": "public, max-age=2592000" } })); } catch (e) {} }
   return Object.entries(M).filter(([k, v]) => v.id && T.some(t => String(t.id) === k)).map(([k, v]) => ({ ti: +k, id: v.id, n: v.n }));
 }
 async function vidList(env) {
-  const c = caches.default, key = new Request("https://x.cache/vid/v3");
+  const c = caches.default, key = new Request("https://x.cache/vid/v4");
   const hit = await c.match(key); if (hit) return hit.text();
   const FS = await Promise.all(Object.entries(VIDC).map(async ([k, [n, h]]) => { try { const f = await hlFeed(h); return f.v.map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k, c: n })); } catch (e) { return []; } }));
   let CL = []; try { CL = await vidClubs(env); } catch (e) {}
-  const FC = await Promise.all(CL.map(async x => { try { const f = await hlFeed(x.id); return f.v.slice(0, 6).map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k: "club", ti: x.ti, c: x.n })); } catch (e) { return []; } }));
-  FS.push(...FC);
+  // clubvideo's: per aanroep max. 3 clubkanalen verversen (Cloudflare-limiet op subverzoeken), de rest uit de bewaarde lijst
+  const ak = new Request("https://x.cache/vidclubv/v1"); let A = {}; try { const h2 = await c.match(ak); if (h2) A = await h2.json(); } catch (e) {}
+  const todo = CL.filter(x => !A[x.ti] || Date.now() - A[x.ti].t > 30 * 60e3).sort((a, b) => ((A[a.ti] || {}).t || 0) - ((A[b.ti] || {}).t || 0)).slice(0, 3);
+  await Promise.all(todo.map(async x => { try { const f = await hlFeed(x.id); A[x.ti] = { t: Date.now(), v: f.v.slice(0, 6).map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k: "club", ti: x.ti, c: x.n })) }; } catch (e) {} }));
+  if (todo.length) { try { await c.put(ak, new Response(JSON.stringify(A), { headers: { "Cache-Control": "public, max-age=604800" } })); } catch (e) {} }
+  FS.push(...CL.map(x => (A[x.ti] || {}).v || []));
   const now = Date.now(), L = FS.flat().filter(e => e.v && now - e.p < 14 * 864e5).sort((a, b) => b.p - a.p).slice(0, 260);
   const out = JSON.stringify({ t: now, ch: [...Object.entries(VIDC).map(([k, [n]]) => ({ k, n })), ...(CL.length ? [{ k: "club", n: "Süper Lig kulüpleri" }] : [])], cl: CL.map(x => ({ ti: x.ti, n: x.n })), v: L });
-  if (L.length) await c.put(key, new Response(out, { headers: { "Cache-Control": "public, max-age=900" } }));
+  if (L.length) { try { await c.put(key, new Response(out, { headers: { "Cache-Control": "public, max-age=" + (todo.length || CL.length < 18 ? 300 : 900) } })); } catch (e) {} }
   return out;
 }
 // Speelt de video echt in de regio van de bezoeker? De Worker draait in een Cloudflare-locatie vlak bij de bezoeker,
@@ -1452,7 +1456,7 @@ export default {
       return new Response('{"ok":1}', { headers: H });
     }
     if (u.pathname === "/vid") {
-      let out = '{"v":[]}'; try { out = await vidList(env); } catch (e) {}
+      let out = '{"v":[]}'; try { out = await vidList(env); } catch (e) { out = JSON.stringify({ v: [], err: String(e && e.message || e).slice(0, 200) }); }
       return new Response(out, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=600" } });
     }
     if (u.pathname === "/scout") {
