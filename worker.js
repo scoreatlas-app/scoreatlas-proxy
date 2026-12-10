@@ -419,7 +419,7 @@ function xFT(f) {
   const tags = L[1] + " " + xTag(h) + " " + xTag(a);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || ""));
   if (big) { // grote wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
-    const ln = pk(["📊 Maçın tüm detayları: ", "İstatistikler ve kadrolar 👉 ", "Maç sayfası: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id;
+    const ln = pk(["📊 Maçın tüm detayları: ", "İstatistikler ve kadrolar 👉 ", "Maç sayfası: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
     const body2 = xFit(lines, 270 - tags.length - 40);
     return body2 + "\n\n" + ln + "\n" + tags;
   }
@@ -431,7 +431,8 @@ function xLU(f, lu) {
   const one = t => t ? (t.team.name + " (" + (t.formation || "") + "): " + (t.startXI || []).map(x => String(x.player.name || "").replace(/^[A-Z]\.\s*/, "")).join(", ")) : "";
   const H = lu.find(x => x.team.id === f.teams.home.id), A = lu.find(x => x.team.id === f.teams.away.id);
   const head = pk([f.teams.home.name + " - " + f.teams.away.name + " maçında ilk 11'ler belli oldu 📋 Başlama " + tk + ".", "📋 İlk 11'ler geldi: " + f.teams.home.name + " - " + f.teams.away.name + " (" + tk + ")", f.teams.home.name + " - " + f.teams.away.name + " için kadrolar açıklandı 👀 Maç " + tk + "'de."], f.fixture.id);
-  return [head + "\n\n" + one(H).slice(0, 270 - head.length - 4), one(A).slice(0, 270)];
+  const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id), ln = "\n\nMaçı canlı takip et 👉 https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
+  return [head + "\n\n" + one(H).slice(0, 270 - head.length - 4), one(A).slice(0, big ? 270 - 70 : 270) + (big ? ln : "")];
 }
 // ---- Automatische maçraporen in het haberpaneel (Süper Lig + Turkse topclubs in Europa) ----
 function mrText(f) {
