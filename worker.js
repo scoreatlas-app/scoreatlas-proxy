@@ -1029,6 +1029,46 @@ async function apiJ(path, env) {
 }
 
 // ---- Alt ligler (2. Lig, 3. Lig): API-Football geeft daar geen gol/asist/kart-krallığı → zelf berekenen uit wedstrijd-events (per wedstrijd 1x opgehaald, daarna uit cache) ----
+
+// ---- Keeperstabel: server-side verzamelen (alle bezoekers delen één resultaat; pagina's in stapjes) ----
+async function apiPg(env, path) {
+  if (await rlCool()) throw new Error("api cooldown rateLimit");
+  const r = await upF(env, path); const j = await r.json(); rlNote(r, j && j.errors ? JSON.stringify(j.errors) : "");
+  if (!r.ok || (j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length))) throw new Error("api " + r.status);
+  return { r: j.response || [], tot: (j.paging && j.paging.total) || 1 };
+}
+function kpRow(x, lid) {
+  const P = x.player || {}; if (!P.id) return null; const SS = x.statistics || [], isG = z => /^(goalkeeper|g|gk)$/i.test(((z || {}).games || {}).position || "");
+  const st = SS.find(z => z.league && z.league.id == lid && isG(z)) || SS.find(z => z.league && z.league.id == lid) || SS.find(isG) || SS[0] || {}, gm = st.games || {};
+  if (!isG(st)) return null; const a = gm.appearences || gm.appearances || 0; if (a < 3) return null;
+  const g = st.goals || {}, sv = g.saves || 0, cg = g.conceded || 0;
+  return { id: P.id, n: P.name, t: (st.team || {}).name || "", tl: (st.team || {}).logo || "", a, sv, cg, ps: (st.penalty || {}).saved || 0, rt: +gm.rating || 0, sp: sv + cg ? sv / (sv + cg) * 100 : null, svm: sv / a, cgm: cg / a };
+}
+async function kpAgg(env, ctx, lid) {
+  const c = caches.default, key = new Request("https://x.cache/keep/v1/" + lid);
+  let st = null; { const h = await c.match(key); if (h) try { st = await h.json(); } catch (e) {} }
+  const fresh = st && st.done && Date.now() - st.t < 6 * 3600e3;
+  if (fresh) return { rows: st.rows, done: 1, s: st.s };
+  const work = async () => {
+    let w = st && !st.done ? st : null;
+    if (!w) {
+      let season = new Date().getUTCFullYear(); try { const L = await capi(env, "/leagues?id=" + lid + "&current=true", 86400); const ss = ((L[0] || {}).seasons || []).find(x => x.current); if (ss) season = ss.year; } catch (e) {}
+      w = { s: season, tot: 0, next: 1, rows: {}, old: st && st.rows ? st.rows : null, t0: Date.now() };
+    }
+    const B = []; for (let n = w.next; n < w.next + 10 && (!w.tot || n <= Math.min(w.tot, 40)); n++) B.push(n);
+    const R = await Promise.all(B.map(n => apiPg(env, "/players?league=" + lid + "&season=" + w.s + "&page=" + n).catch(() => null)));
+    let bad = false; R.forEach((x, i) => { if (!x) { bad = true; return; } if (x.tot) w.tot = x.tot; for (const y of x.r) { const k = kpRow(y, lid); if (k && !w.rows[k.id]) w.rows[k.id] = k; } });
+    if (!bad) w.next += B.length; else w.next += R.findIndex(x => !x) < 0 ? B.length : Math.max(0, R.findIndex(x => !x));
+    const done = w.tot && w.next > Math.min(w.tot, 40);
+    const out = done ? { done: 1, t: Date.now(), s: w.s, rows: Object.values(w.rows) } : w;
+    await c.put(key, new Response(JSON.stringify(out), { headers: { "Cache-Control": "public, max-age=" + (done ? 86400 : 1800) } }));
+    return out;
+  };
+  if (st && st.done) { ctx.waitUntil(work().catch(() => {})); return { rows: st.rows, done: 1, s: st.s }; } // oud resultaat direct, op de achtergrond verversen
+  const w = await work();
+  if (w.done) return { rows: w.rows, done: 1, s: w.s };
+  return { rows: w.old || Object.values(w.rows), done: 0, p: w.tot ? Math.round((w.next - 1) / Math.min(w.tot, 40) * 100) : 5, s: w.s };
+}
 const LGAGG = new Map();
 async function lgAgg(env, ctx, lid, season) {
   const mk = lid + ":" + season, hit0 = LGAGG.get(mk); if (hit0 && Date.now() - hit0.t < 3600e3) return hit0.v;
@@ -1452,6 +1492,11 @@ export default {
       if (!L.length) return new Response("{}", { headers: H });
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/nws-add?k=" + encodeURIComponent(L.join(","))));
       return new Response('{"ok":1}', { headers: H });
+    }
+    if (u.pathname === "/keep") {
+      const lid = +u.searchParams.get("l") || 0; let out = { rows: [], done: 0 };
+      if (lid) { try { out = await kpAgg(env, ctx, lid); } catch (e) { out = { rows: [], done: 0, err: 1 }; } }
+      return new Response(JSON.stringify(out), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
     }
     if (u.pathname === "/vid") {
       let out = '{"v":[]}'; try { out = await vidList(env); } catch (e) { out = JSON.stringify({ v: [], err: String(e && e.message || e).slice(0, 200) }); }
