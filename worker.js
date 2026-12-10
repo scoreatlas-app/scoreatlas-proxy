@@ -586,8 +586,9 @@ async function xAuto(env) {
   try {
     const day = xDay(), L = await apiJ("/fixtures?date=" + day + "&timezone=Europe/Istanbul", env);
     const mine = L.filter(f => XLG[f.league.id]);
-    // 1) uitslagen (max 2 per stap; alleen recent afgelopen)
-    for (const f of mine) {
+    // 1) uitslagen (max 2 per stap; alleen recent afgelopen). Na middernacht TSİ ook de wedstrijden van gisteren (23:00-aftrap eindigt na 00:00), grote Turkse clubs eerst
+    let mineY = []; if (new Date(now + 3 * 36e5).getUTCHours() < 6) { try { const yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10); mineY = ((await apiJ("/fixtures?date=" + yd + "&timezone=Europe/Istanbul", env)) || []).filter(f => XLG[f.league.id]).sort((a, b) => ([a.teams.home, a.teams.away].some(t => XBIG.has(t.id)) ? 0 : 1) - ([b.teams.home, b.teams.away].some(t => XBIG.has(t.id)) ? 0 : 1)); } catch (e) {} }
+    for (const f of [...mineY, ...mine]) {
       if (sent >= 2) break;
       const id = f.fixture.id; if (P["ft" + id] || !/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue;
       if (now - f.fixture.timestamp * 1000 > 6 * 36e5) { await note("ft" + id); continue; } // te oud (bv. eerste keer aanzetten)
