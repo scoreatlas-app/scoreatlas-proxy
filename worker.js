@@ -1523,6 +1523,12 @@ export default {
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/nws-add?k=" + encodeURIComponent(L.join(","))));
       return new Response('{"ok":1}', { headers: H });
     }
+    if (u.pathname === "/pps") {
+      // Populaire spelers/trainers: zoekresultaat 30 dagen gedeeld bewaren (snel openen)
+      const k = u.searchParams.get("k") === "c" ? "c" : "p", q = (u.searchParams.get("q") || "").slice(0, 40); let r = [];
+      if (q.length >= 3) { try { r = await capi(env, (k === "c" ? "/coachs?search=" : "/players/profiles?search=") + encodeURIComponent(q), 2592000); } catch (e) {} }
+      return new Response(JSON.stringify(r || []), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=86400" } });
+    }
     if (u.pathname === "/coachmap") {
       let out = { done: 0, CM: {}, TC: {} }; try { const r = await cmAgg(env, ctx); out = { done: r.done ? 1 : 0, p: r.p, CM: r.CM, TC: r.TC }; } catch (e) { out.err = 1; }
       return new Response(JSON.stringify(out), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
