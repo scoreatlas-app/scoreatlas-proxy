@@ -754,6 +754,23 @@ async function pmStep(env) {
     P.s.push(row); P.t = Date.now(); await ffKv(env, "pm:" + id, P);
   }
 }
+// ---- Avrupa gecesi: Türk kulüplerinin UEFA maçı olan günlerde 13:30-14:59 TSİ arası tek tweet (görsel varsa img/auto/e-TARİH.jpg) ----
+async function xEuro(env) {
+  if (!env.X_CLIENT_ID) return;
+  const now = Date.now(), tr = new Date(now + 3 * 36e5), hh = tr.getUTCHours(), mi = tr.getUTCMinutes(), day = tr.toISOString().slice(0, 10);
+  if (!(hh === 13 && mi >= 30 || hh === 14)) return;
+  const S = (await ffKv(env, "xeu")) || {}; if (S.d === day) return; S.d = day; await ffKv(env, "xeu", S);
+  let G; try { G = await gfxData(env, "e", day); } catch (e) { S.d = ""; await ffKv(env, "xeu", S); return; }
+  if (!G.n) return;
+  const M = []; G.groups.forEach(g => g.m.forEach(m => M.push({ ...m, c: /Şampiyonlar/.test(g.n) ? "Şampiyonlar Ligi" : /Konferans/.test(g.n) ? "Konferans Ligi" : "Avrupa Ligi" })));
+  const ours = M.some(m => /(Fenerbah[çc]e|Be[şs]ikta[şs]|Trabzonspor)/i.test(m.h + " " + m.a));
+  const head = ours ? pk(M.length > 1 ? ["Bu akşam Avrupa'da " + M.length + " temsilcimiz sahada! 🇹🇷", "Avrupa gecesi geldi 🇹🇷", "Bugün Avrupa'da bizim gece 🇹🇷"] : ["Bu akşam Avrupa'da temsilcimiz sahada! 🇹🇷", "Avrupa gecesi 🇹🇷"], tr.getUTCDate()) : pk(["Bu akşam Avrupa'da Türk takımları sahada.", "Bugün Avrupa kupalarında Türk takımları oynuyor."], tr.getUTCDate());
+  const lines = M.map(m => m.t + " · " + m.h + " – " + m.a + " (" + m.c + ")").join("\n");
+  const tail = ours ? pk(["Başarılar! 🤞", "Haydi! 💪", "Hepsine başarılar 🤞"], tr.getUTCDate() + 1) : "";
+  const txt = (head + "\n\n" + lines + (tail ? "\n\n" + tail : "") + "\n\nCanlı takip: scoreatlas.org").slice(0, 280);
+  const mid = await xAutoImg(env, "e-" + day);
+  try { await xPost(env, txt, null, mid ? [mid] : null); } catch (e) { await ffKv(env, "xerr", { t: now, e: "euro " + String(e.message).slice(0, 200) }); }
+}
 async function xGoalStep(env) {
   if (!env.X_CLIENT_ID || !env.CHAT || !env.API_KEY) return;
   await xLoFill(env);
@@ -997,7 +1014,7 @@ async function gfxData(env, t, d) {
   const L = await apiJ("/fixtures?date=" + d + "&timezone=Europe/Istanbul", env), done = f => /^(FT|AET|PEN)$/.test(f.fixture.status.short);
   const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16), trc = f => [f.teams.home, f.teams.away].some(x => XBIG.has(x.id) || GTRN.test(x.name || ""));
   const pick = f => GBL[f.league.id] && ([203, 206, 2, 3, 848].includes(f.league.id) || GTOP.has(f.teams.home.id) || GTOP.has(f.teams.away.id));
-  const F = L.filter(f => pick(f) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+  const F = L.filter(f => (t === "e" ? [2, 3, 848].includes(f.league.id) && trc(f) : pick(f)) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
   const groups = []; for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 78, 61]) { const g = F.filter(f => f.league.id === lid); if (!g.length) continue;
     groups.push({ n: GBL[lid], m: g.map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: f.goals.home, ga: f.goals.away, pen: f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty.home + "-" + f.score.penalty.away : "", tr: [2, 3, 848].includes(lid) && trc(f) ? 1 : 0 })) }); }
   const lo = L.filter(f => XLO[f.league.id] && (t === "r" ? done(f) : f.fixture.status.short === "NS")).length;
@@ -1105,7 +1122,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -1439,10 +1456,10 @@ export default {
       }
       return JJ({ error: "Not found" }, 404);
     }
-    { const pm = /^\/pub\/gfx\/(b|r)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
+    { const pm = /^\/pub\/gfx\/(b|r|e)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
     // Hakem istatistikleri (sadece toplu sayılar, okuma): /pub/refs/203.txt → "isim|maç|sarı|kırmızı|penaltı|gol|faul|faulMaç"
     { const rm = /^\/pub\/refs\/(\d{1,5})\.txt$/.exec(u.pathname); if (rm && env.CHAT) { const r = await env.CHAT.get(env.CHAT.idFromName("__refs")).fetch("https://chat/rget"); let a = []; try { a = await r.json(); } catch (e) {} const L = (Array.isArray(a) ? a : []).filter(v => String(v.id) === rm[1]).sort((x, y) => y.s - x.s)[0]; const out = L ? ["L=" + L.n + " S=" + L.s + " T=" + new Date(L.t || 0).toISOString()].concat(Object.entries(L.rows || {}).map(([n, q]) => [n, q.m, q.y, q.r, q.p, q.g, q.f, q.fc].join("|"))) : ["L=none"]; return new Response(out.join("\n"), { headers: { "content-type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=600", "access-control-allow-origin": "*" } }); } }
-    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = u.searchParams.get("t") === "r" ? "r" : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
+    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = ["r", "e"].includes(u.searchParams.get("t")) ? u.searchParams.get("t") : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
       const ck = new Request("https://x.cache/gfx/" + t + "/" + d + "/" + (u.searchParams.get("f") || "j")), hit = await caches.default.match(ck); if (hit) { const h = new Headers(hit.headers); Object.entries(cors).forEach(([k, v]) => h.set(k, v)); return new Response(hit.body, { headers: h }); }
       try { const G = await gfxData(env, t, d), txt = u.searchParams.get("f") === "txt"; const body = txt ? ["N=" + G.n + " LO=" + G.lo + " T=" + G.t + " D=" + G.d].concat(...G.groups.map(g => ["G|" + g.n].concat(g.m.map(m => ["M", m.t, m.h, m.a, m.gh == null ? "-" : m.gh, m.ga == null ? "-" : m.ga, m.pen || "-", m.tr ? 1 : 0].join("|"))))).join("\n") : JSON.stringify(G);
         const res = new Response(body, { headers: { ...cors, "content-type": (txt ? "text/plain" : "application/json") + "; charset=utf-8", "Cache-Control": "public, max-age=300" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res; } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: { ...cors, "content-type": "application/json" } }); } }
