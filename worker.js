@@ -573,7 +573,7 @@ async function xAuto(env) {
     const SD = (await ffKv(env, "xlu")) || {}; let sdc = false;
     for (const f of mine.slice().sort((a, b) => prio(a) - prio(b) || a.fixture.timestamp - b.fixture.timestamp)) {
       if (sent >= 2) break;
-      const id = f.fixture.id, t = f.fixture.timestamp * 1000; if (P["lu" + id] || f.fixture.status.short !== "NS" || t - now > 80 * 60000 || t - now < 0) continue;
+      const id = f.fixture.id, t = f.fixture.timestamp * 1000; if (P["lu" + id] || !["NS", "1H"].includes(f.fixture.status.short) || t - now > 80 * 60000 || now - t > 12 * 60000) continue;
       const tr = prio(f) < 3, big = prio(f) < 2 || (f.league.id === 203 && [f.teams.home, f.teams.away].some(t => /^Amed/i.test(t.name || "")));
       if (f.league.id === 203 && !big) continue;
       if (f.league.id !== 203 && !tr && f.league.id !== 2) continue;
