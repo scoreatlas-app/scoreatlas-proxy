@@ -114,12 +114,12 @@ async function hlFind(q) {
   return out;
 }
 // ---- Keşfet: son videolar van officiële kanalen (alleen YouTube-insluiting) ----
-const VIDC = { uefa: ["UEFA", "UCyGa1YEx9ST66rYrJTGIKOw"], trt: ["TRT Spor", "@trtspor"], bein: ["beIN SPORTS Türkiye", BTR] };
+const VIDC = { uefa: ["UEFA", "UCyGa1YEx9ST66rYrJTGIKOw"], trt: ["TRT Spor", "@trtspor"], bein: ["beIN SPORTS Türkiye", BTR], tivibu: ["Tivibu Spor", "UCzzylIZKbeIDhohxAaQFy1Q"], tandem: ["Tandem Sports", "UCi5gpuoQNf706qhj02QIcBw"], serhat: ["Serhat Akın", "UCQYPWxOCsligWKDsrwZrF9g"], neo: ["NEO Spor", "UC4zFh-UMghh8zzTiZMOYVRQ"] };
 async function vidList() {
-  const c = caches.default, key = new Request("https://x.cache/vid/v1");
+  const c = caches.default, key = new Request("https://x.cache/vid/v2");
   const hit = await c.match(key); if (hit) return hit.text();
   const FS = await Promise.all(Object.entries(VIDC).map(async ([k, [n, h]]) => { try { const f = await hlFeed(h); return f.v.map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k, c: n })); } catch (e) { return []; } }));
-  const now = Date.now(), L = FS.flat().filter(e => e.v && now - e.p < 14 * 864e5).sort((a, b) => b.p - a.p).slice(0, 90);
+  const now = Date.now(), L = FS.flat().filter(e => e.v && now - e.p < 14 * 864e5).sort((a, b) => b.p - a.p).slice(0, 160);
   const out = JSON.stringify({ t: now, ch: Object.entries(VIDC).map(([k, [n]]) => ({ k, n })), v: L });
   if (L.length) await c.put(key, new Response(out, { headers: { "Cache-Control": "public, max-age=900" } }));
   return out;
