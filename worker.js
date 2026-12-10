@@ -426,6 +426,20 @@ function xFT(f) {
   const body = xFit(lines, 270 - tags.length - 4);
   return body + "\n\n" + tags;
 }
+function xHT(f) {
+  const h = f.teams.home.name, a = f.teams.away.name, gh = f.goals.home | 0, ga = f.goals.away | 0, sd = f.fixture.id + 7, G = xGoals(f);
+  const w = gh > ga ? f.teams.home : ga > gh ? f.teams.away : null, fav = t => t && (t.id === 611 || t.id === 549 || t.id === 998 || /^(Fenerbah[çc]e|Be[şs]ikta[şs]|Trabzonspor)/i.test(t.name || ""));
+  const lead = !w ? (gh === 0 ? pk(["İlk yarı golsüz sona erdi. ⏸️", "İlk 45 dakikada gol sesi çıkmadı. ⏸️", "Devre arası: henüz gol yok. ⏸️"], sd) : pk(["İlk yarıda eşitlik bozulmadı. ⏸️", "Devre arasına eşitlikle gidildi. 🤝", "İlk yarı sona erdi, skor eşit. ⏸️"], sd))
+    : fav(w) ? pk(["İlk yarıda " + w.name + " önde! 🔥", "Devre arası: " + w.name + " önde 💪", "İlk 45 dakika " + w.name + " lehine! 🔥"], sd)
+    : pk(["İlk yarı sona erdi, " + w.name + " önde. ⏸️", "Devre arası: " + w.name + " önde.", "⏸️ İlk yarıda üstünlük " + w.name + " tarafında."], sd);
+  const lines = [lead, "", "İY | " + h + " " + gh + "-" + ga + " " + a];
+  if (G[f.teams.home.id].length || G[f.teams.away.id].length) lines.push("");
+  if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + G[f.teams.home.id].join(", "));
+  if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
+  const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id);
+  if (!big) return xFit(lines, 275);
+  return xFit(lines, 230) + "\n\n" + pk(["İkinci yarıyı canlı takip et 👉 ", "Canlı takip: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
+}
 function xLU(f, lu) {
   const L = XLG[f.league.id], tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
   const one = t => t ? (t.team.name + " (" + (t.formation || "") + "): " + (t.startXI || []).map(x => String(x.player.name || "").replace(/^[A-Z]\.\s*/, "")).join(", ")) : "";
@@ -567,6 +581,15 @@ async function xAuto(env) {
       if (now - f.fixture.timestamp * 1000 > 6 * 36e5) { await note("ft" + id); continue; } // te oud (bv. eerste keer aanzetten)
       const d = (await apiJ("/fixtures?id=" + id, env))[0] || f;
       try { await xPost(env, xFT(d)); await note("ft" + id); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "ft " + String(e.message).slice(0, 200) }); }
+    }
+    // 1b) devre arası: Süper Lig + Turkse clubs in Europa (max 2 per stap)
+    for (const f of mine) {
+      if (sent >= 2) break;
+      const id = f.fixture.id; if (P["ht" + id] || f.fixture.status.short !== "HT") continue;
+      if (f.league.id !== 203 && ![f.teams.home, f.teams.away].some(x => XBIG.has(x.id) || GTRN.test(x.name || ""))) continue;
+      if (now - f.fixture.timestamp * 1000 > 90 * 60000) { await note("ht" + id); continue; }
+      const d = (await apiJ("/fixtures?id=" + id, env))[0] || f; if (d.fixture.status.short !== "HT") continue;
+      try { await xPost(env, xHT(d)); await note("ht" + id); sent++; } catch (e) { await note("ht" + id); await ffKv(env, "xerr", { t: now, e: "ht " + String(e.message).slice(0, 200) }); }
     }
     // 2) opstellingen ~1 uur vooraf: Turkse clubs EERST (FB, GS, BJK, TS, dan andere Turkse clubs), daarna overige CL-duels
     const TRC = /Fenerbah|Galatasaray|Be[sş]ikta[sş]|Trabzon|Ba[sş]ak[sş]ehir|Samsunspor|G[oö]ztepe|Kas[ıi]mpa[sş]a|Rizespor|Konyaspor|Alanyaspor|Antalyaspor|Kayserispor|Sivasspor|Eyüpspor|Gaziantep|Kocaelispor|Gen[cç]lerbirli[gğ]i/i;
