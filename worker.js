@@ -1069,6 +1069,36 @@ async function kpAgg(env, ctx, lid) {
   if (w.done) return { rows: w.rows, done: 1, s: w.s };
   return { rows: w.old || Object.values(w.rows), done: 0, p: w.tot ? Math.round((w.next - 1) / Math.min(w.tot, 40) * 100) : 5, s: w.s };
 }
+
+// ---- Trainerskaart (huidige club per trainer, uit de laatste opstellingen): server-side, in stapjes, gedeeld ----
+const CMLG = [203, 204, 39, 140, 135, 78, 61, 88, 94, 144, 40, 179, 207, 218, 113, 119, 103, 197, 106, 235, 333, 210, 286, 345, 271, 283, 172, 253, 71, 128, 262, 307];
+async function cmAgg(env, ctx) {
+  const c = caches.default, key = new Request("https://x.cache/coachmap/v1");
+  let st = null; { const h = await c.match(key); if (h) try { st = await h.json(); } catch (e) {} }
+  if (st && st.done && Date.now() - st.t < 6 * 3600e3) return st;
+  const work = async () => {
+    let w = st && !st.done ? st : { i: 0, CM: {}, TC: {}, old: st && st.done ? { CM: st.CM, TC: st.TC } : null };
+    const y = new Date().getUTCFullYear(), m = new Date().getUTCMonth(), S = m >= 6 ? y : y - 1;
+    const B = CMLG.slice(w.i, w.i + 5);
+    await Promise.all(B.map(async l => {
+      try {
+        const F = await apiJ("/fixtures?league=" + l + "&season=" + ([71, 128, 253, 262, 113, 103, 307].includes(l) ? S + 1 : S) + "&last=12", env), ids = F.map(f => f.fixture.id);
+        for (let i = 0; i < ids.length; i += 20) {
+          const X = await apiJ("/fixtures?ids=" + ids.slice(i, i + 20).join("-"), env);
+          for (const f of X) { const t = f.fixture.timestamp || 0; for (const u of f.lineups || []) { const co = u.coach || {}, tm = u.team || {}; if (!co.id || !tm.id) continue; if (!w.CM[co.id] || w.CM[co.id].t < t) w.CM[co.id] = { id: tm.id, name: tm.name, logo: tm.logo, t, n: co.name }; if (!w.TC[tm.id] || w.TC[tm.id].t < t) w.TC[tm.id] = { c: co.id, n: co.name, t }; } }
+        }
+      } catch (e) {}
+    }));
+    w.i += B.length;
+    const out = w.i >= CMLG.length ? { done: 1, t: Date.now(), CM: w.CM, TC: w.TC } : w;
+    await c.put(key, new Response(JSON.stringify(out), { headers: { "Cache-Control": "public, max-age=" + (out.done ? 86400 : 1800) } }));
+    return out;
+  };
+  if (st && st.done) { ctx.waitUntil(work().catch(() => {})); return st; }
+  const w = await work();
+  if (w.done) return w;
+  return { done: 0, p: Math.round(w.i / CMLG.length * 100), CM: (w.old || w).CM, TC: (w.old || w).TC };
+}
 const LGAGG = new Map();
 async function lgAgg(env, ctx, lid, season) {
   const mk = lid + ":" + season, hit0 = LGAGG.get(mk); if (hit0 && Date.now() - hit0.t < 3600e3) return hit0.v;
@@ -1492,6 +1522,10 @@ export default {
       if (!L.length) return new Response("{}", { headers: H });
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/nws-add?k=" + encodeURIComponent(L.join(","))));
       return new Response('{"ok":1}', { headers: H });
+    }
+    if (u.pathname === "/coachmap") {
+      let out = { done: 0, CM: {}, TC: {} }; try { const r = await cmAgg(env, ctx); out = { done: r.done ? 1 : 0, p: r.p, CM: r.CM, TC: r.TC }; } catch (e) { out.err = 1; }
+      return new Response(JSON.stringify(out), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
     }
     if (u.pathname === "/keep") {
       const lid = +u.searchParams.get("l") || 0; let out = { rows: [], done: 0 };
