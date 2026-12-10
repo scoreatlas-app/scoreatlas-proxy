@@ -115,12 +115,34 @@ async function hlFind(q) {
 }
 // ---- Keşfet: son videolar van officiële kanalen (alleen YouTube-insluiting) ----
 const VIDC = { uefa: ["UEFA", "UCyGa1YEx9ST66rYrJTGIKOw"], trt: ["TRT Spor", "@trtspor"], bein: ["beIN SPORTS Türkiye", BTR], tivibu: ["Tivibu Spor", "UCzzylIZKbeIDhohxAaQFy1Q"], tandem: ["Tandem Sports", "UCi5gpuoQNf706qhj02QIcBw"], serhat: ["Serhat Akın", "UCQYPWxOCsligWKDsrwZrF9g"], neo: ["NEO Spor", "UC4zFh-UMghh8zzTiZMOYVRQ"] };
-async function vidList() {
-  const c = caches.default, key = new Request("https://x.cache/vid/v2");
+// Süper Lig-clubs: officieel (geverifieerd) YouTube-kanaal automatisch zoeken, 30 dagen bewaren
+async function vidClubs(env) {
+  const c = caches.default, key = new Request("https://x.cache/vidclubs/v1");
+  let M = {}; try { const h = await c.match(key); if (h) M = await h.json(); } catch (e) {}
+  const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  let T = []; try { T = (await capi(env, "/teams?league=203&season=" + y, 604800)).map(x => x.team).filter(Boolean); } catch (e) {}
+  const FIX = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
+  let tried = 0, ch = false;
+  for (const t of T) {
+    if (M[t.id] && (M[t.id].id || Date.now() - (M[t.id].t || 0) < 7 * 864e5)) continue;
+    if (FIX[t.id]) { M[t.id] = { id: await hlChan(FIX[t.id]).catch(() => ""), n: t.name, t: Date.now() }; ch = true; continue; }
+    if (tried >= 4) continue; tried++;
+    let id = "";
+    try { const L = await hlSearch(t.name + " resmi youtube kanalı"); const hit = L.find(e => e.vf && e.cid && hlTeam(t.name, hlN(e.c)) && !/\b(fan|fans|taraftar|haber|news|radyo|radio|tv|gazete)\b/.test(hlN(e.c))); if (hit) id = hit.cid; } catch (e) {}
+    M[t.id] = { id, n: t.name, t: Date.now() }; ch = true;
+  }
+  if (ch) await c.put(key, new Response(JSON.stringify(M), { headers: { "Cache-Control": "public, max-age=2592000" } }));
+  return Object.entries(M).filter(([k, v]) => v.id && T.some(t => String(t.id) === k)).map(([k, v]) => ({ ti: +k, id: v.id, n: v.n }));
+}
+async function vidList(env) {
+  const c = caches.default, key = new Request("https://x.cache/vid/v3");
   const hit = await c.match(key); if (hit) return hit.text();
   const FS = await Promise.all(Object.entries(VIDC).map(async ([k, [n, h]]) => { try { const f = await hlFeed(h); return f.v.map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k, c: n })); } catch (e) { return []; } }));
-  const now = Date.now(), L = FS.flat().filter(e => e.v && now - e.p < 14 * 864e5).sort((a, b) => b.p - a.p).slice(0, 160);
-  const out = JSON.stringify({ t: now, ch: Object.entries(VIDC).map(([k, [n]]) => ({ k, n })), v: L });
+  let CL = []; try { CL = await vidClubs(env); } catch (e) {}
+  const FC = await Promise.all(CL.map(async x => { try { const f = await hlFeed(x.id); return f.v.slice(0, 6).map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k: "club", ti: x.ti, c: x.n })); } catch (e) { return []; } }));
+  FS.push(...FC);
+  const now = Date.now(), L = FS.flat().filter(e => e.v && now - e.p < 14 * 864e5).sort((a, b) => b.p - a.p).slice(0, 260);
+  const out = JSON.stringify({ t: now, ch: [...Object.entries(VIDC).map(([k, [n]]) => ({ k, n })), ...(CL.length ? [{ k: "club", n: "Süper Lig kulüpleri" }] : [])], cl: CL.map(x => ({ ti: x.ti, n: x.n })), v: L });
   if (L.length) await c.put(key, new Response(out, { headers: { "Cache-Control": "public, max-age=900" } }));
   return out;
 }
@@ -1430,7 +1452,7 @@ export default {
       return new Response('{"ok":1}', { headers: H });
     }
     if (u.pathname === "/vid") {
-      let out = '{"v":[]}'; try { out = await vidList(); } catch (e) {}
+      let out = '{"v":[]}'; try { out = await vidList(env); } catch (e) {}
       return new Response(out, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=600" } });
     }
     if (u.pathname === "/scout") {
