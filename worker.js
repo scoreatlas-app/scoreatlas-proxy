@@ -117,16 +117,17 @@ async function hlFind(q) {
 const VIDC = { uefa: ["UEFA", "UCyGa1YEx9ST66rYrJTGIKOw"], trt: ["TRT Spor", "@trtspor"], bein: ["beIN SPORTS Türkiye", BTR], tivibu: ["Tivibu Spor", "UCzzylIZKbeIDhohxAaQFy1Q"], tandem: ["Tandem Sports", "UCi5gpuoQNf706qhj02QIcBw"], serhat: ["Serhat Akın", "UCQYPWxOCsligWKDsrwZrF9g"], neo: ["NEO Spor", "UC4zFh-UMghh8zzTiZMOYVRQ"] };
 // Süper Lig-clubs: officieel (geverifieerd) YouTube-kanaal automatisch zoeken, 30 dagen bewaren
 async function vidClubs(env) {
-  const c = caches.default, key = new Request("https://x.cache/vidclubs/v1");
+  const c = caches.default, key = new Request("https://x.cache/vidclubs/v2");
   let M = {}; try { const h = await c.match(key); if (h) M = await h.json(); } catch (e) {}
   const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
   let T = []; try { T = (await capi(env, "/teams?league=203&season=" + y, 604800)).map(x => x.team).filter(Boolean); } catch (e) {}
   const FIX = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
   let tried = 0, ch = false;
   for (const t of T) {
-    if (M[t.id] && (M[t.id].id || Date.now() - (M[t.id].t || 0) < 7 * 864e5)) continue;
-    if (FIX[t.id]) { if (tried >= 1) continue; tried++; M[t.id] = { id: await hlChan(FIX[t.id]).catch(() => ""), n: t.name, t: Date.now() }; ch = true; continue; }
-    if (tried >= 1) continue; tried++;
+    if (M[t.id] && (M[t.id].id || Date.now() - (M[t.id].t || 0) < 2 * 3600e3)) continue;
+    if (FIX[t.id] && /^UC/.test(FIX[t.id])) { M[t.id] = { id: FIX[t.id], n: t.name, t: Date.now() }; ch = true; continue; }
+    if (FIX[t.id]) { if (tried >= 2) continue; tried++; const hid = await hlChan(FIX[t.id]).catch(() => ""); if (hid) { M[t.id] = { id: hid, n: t.name, t: Date.now() }; ch = true; continue; } }
+    if (tried >= 2) continue; tried++;
     let id = "";
     try { const L = await hlSearch(t.name + " resmi youtube kanalı"); const hit = L.find(e => e.vf && e.cid && hlTeam(t.name, hlN(e.c)) && !/\b(fan|fans|taraftar|haber|news|radyo|radio|tv|gazete)\b/.test(hlN(e.c))); if (hit) id = hit.cid; } catch (e) {}
     M[t.id] = { id, n: t.name, t: Date.now() }; ch = true;
