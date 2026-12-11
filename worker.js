@@ -786,6 +786,8 @@ async function xDha(env) {
   const hTr = new Date(now + 3 * 36e5).getUTCHours(), spk = it && /^([^:]{3,40}):/.exec(it.ti), sk = spk ? spk[1].trim().toLocaleLowerCase("tr") : "";
   D.sp = D.sp || {}; for (const k in D.sp) if (now - D.sp[k] > 72e6) delete D.sp[k];
   if (it && (hTr >= 1 && hTr < 9 || (sk && D.sp[sk]))) it = null;
+  // Lege koppen zonder inhoud ("... maçının ardından", "... konuştu") niet tweeten: alleen een echte uitspraak of een volwaardige nieuwszin
+  if (it) { const t0 = it.ti.trim(), hasQ = /^[^:]{3,40}:\s*\S.{20,}/.test(t0), vague = /(ardından|açıklama(?:lar)? yaptı|açıklamalarda bulundu|konuştu|değerlendirdi|sözleri|neler söyledi|ne dedi|röportaj)\s*[.!…]?$/i.test(t0); if (!hasQ && (vague || t0.length < 50)) it = null; }
   if (it && D.n < 20) {
     let ti = it.ti.replace(/^([^:]{3,40}):\s*/, "$1: "); if (ti.length > 278) ti = ti.slice(0, 278).replace(/\s+\S*$/, "") + "…";
     try { await xPost(env, ti); D.n++; if (sk) D.sp[sk] = now; } catch (e) { await ffKv(env, "xerr", { t: now, e: "dha " + String(e.message).slice(0, 200) }); }
