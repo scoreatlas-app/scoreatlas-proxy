@@ -607,10 +607,10 @@ async function xAuto(env) {
   const note = async (k) => { P[k] = now; ch = true; };
   try {
     const day = xDay(), L = await apiJ("/fixtures?date=" + day + "&timezone=Europe/Istanbul", env);
-    // alleen Süper Lig + Europese wedstrijden van Turkse clubs (gebruiker: minder, geen overbodige tweets)
-    const mine = L.filter(f => XLG[f.league.id] && (f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || ""))));
+    // alleen FB/GS/BJK/TS + Europese wedstrijden van Turkse clubs (gebruiker: minder, geen overbodige tweets)
+    const mine = L.filter(f => XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id !== 203 && GTRN.test(t.name || ""))));
     // 1) uitslagen (max 2 per stap; alleen recent afgelopen). Na middernacht TSİ ook de wedstrijden van gisteren (23:00-aftrap eindigt na 00:00), grote Turkse clubs eerst
-    let mineY = []; if (new Date(now + 3 * 36e5).getUTCHours() < 6) { try { const yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10); mineY = ((await apiJ("/fixtures?date=" + yd + "&timezone=Europe/Istanbul", env)) || []).filter(f => XLG[f.league.id] && (f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")))).sort((a, b) => ([a.teams.home, a.teams.away].some(t => XBIG.has(t.id)) ? 0 : 1) - ([b.teams.home, b.teams.away].some(t => XBIG.has(t.id)) ? 0 : 1)); } catch (e) {} }
+    let mineY = []; if (new Date(now + 3 * 36e5).getUTCHours() < 6) { try { const yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10); mineY = ((await apiJ("/fixtures?date=" + yd + "&timezone=Europe/Istanbul", env)) || []).filter(f => XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id !== 203 && GTRN.test(t.name || "")))).sort((a, b) => ([a.teams.home, a.teams.away].some(t => XBIG.has(t.id)) ? 0 : 1) - ([b.teams.home, b.teams.away].some(t => XBIG.has(t.id)) ? 0 : 1)); } catch (e) {} }
     for (const f of [...mineY, ...mine]) {
       if (sent >= 2) break;
       const id = f.fixture.id; if (P["ft" + id] || !/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue;
@@ -868,7 +868,7 @@ async function xGoalStep(env) {
   }
   for (const f of L) {
     const id = f.fixture.id, hg = f.goals.home | 0, ag = f.goals.away | 0, key = hg + "-" + ag; seen[id] = 1;
-    const lo = !!XLO[f.league.id], nlL = [88, 90].includes(f.league.id), big = !!XLG[f.league.id] && (f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
+    const lo = !!XLO[f.league.id], nlL = [88, 90].includes(f.league.id), big = !!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || (f.league.id !== 203 && GTRN.test(t.name || ""))); // alleen FB/GS/BJK/TS + Turkse clubs in Europa
     if (!big) continue;
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
