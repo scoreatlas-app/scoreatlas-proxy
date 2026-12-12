@@ -950,10 +950,10 @@ async function xGoalStep(env) {
     const GL = (f.events || []).filter(e => e.type === "Goal" && !/Missed/i.test(e.detail || ""));
     let G = GL.length >= hg + ag ? GL[hg + ag - 1] : null;
     if (G && !/Own/i.test(G.detail || "") && G.team && G.team.id !== sc.id) G = null;
-    if (hg + ag > ph + pa && !G) { o.w = o.w || Date.now(); if (Date.now() - o.w < 240000) { S[id] = o; ch = true; continue; } }
-    o.k = key; o.w = 0; S[id] = o; ch = true;
+    if (hg + ag > ph + pa && !G) { o.w = o.w || Date.now(); o.wm = o.wm || f.fixture.status.elapsed || 0; if (Date.now() - o.w < (XLO[f.league.id] ? 900000 : 240000)) { S[id] = o; ch = true; continue; } } // lagere liga's: tot 15 min op de maker wachten
+    const wm = o.wm; o.k = key; o.w = 0; o.wm = 0; S[id] = o; ch = true;
     if (hg + ag <= ph + pa) continue; // afgekeurd (VAR)
-    const m = G ? (G.time.elapsed + (G.time.extra ? "+" + G.time.extra : "") + "'") : ((f.fixture.status.elapsed || "") + "'");
+    const m = G ? (G.time.elapsed + (G.time.extra ? "+" + G.time.extra : "") + "'") : ((wm || f.fixture.status.elapsed || "") + "'");
     const who = G && G.player && G.player.name ? String(G.player.name).replace(/^[A-Z]\.\s*/, "") + (/Own/i.test(G.detail || "") ? " (k.k.)" : /Penalty/i.test(G.detail || "") ? " (p)" : "") : "";
     const L2 = XLG[f.league.id] || XLO[f.league.id];
     const fb = sc.id === 611, eu = [2, 3, 848].includes(f.league.id), trc = sc.id === 549 || sc.id === 998 || /^(Be[şs]ikta[şs]|Trabzonspor)/i.test(sc.name || "");
@@ -981,7 +981,7 @@ async function xGoalStep(env) {
     const bigL = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || eu || nlL;
     const txt = (nlL ? "⚽ GOAL | " : "⚽ GOL | ") + sc.name + "\n" + (who ? (nlL ? who.replace(" (k.k.)", " (e.d.)") : who) + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
       + (bigL ? "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" : "") + "\n\n" + [xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
-    if (XLO[f.league.id] && (!who || !(await xLoOk(env)))) { S[id] = o; ch = true; continue; } // lagere liga's: geen goaltweet zonder naam van de maker (oogt leeg)
+    if (XLO[f.league.id] && !(await xLoOk(env))) { S[id] = o; ch = true; continue; } // lagere liga's (alleen de 6 grote clubs komen hier): maker na 15 min nog onbekend → toch tweeten met minuut
     try { await xPost(env, txt.slice(0, 280)); sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
