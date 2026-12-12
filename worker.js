@@ -1202,7 +1202,7 @@ async function gfxData(env, t, d) {
     const ids = t === "l" ? [204, 205] : [552, 553, 554, 555], F2 = L.filter(f => ids.includes(f.league.id) && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
     const nmG = f => { const n = f.league.name || ""; const g = (n.match(/(?:Group|Grup)\s*(\d+|[A-Za-zÇŞİÖÜçşıöü]+)/i) || [])[1]; return (f.league.id === 204 ? "Trendyol 1. Lig" : f.league.id === 205 ? "Nesine 2. Lig" : "Nesine 3. Lig") + (g ? " · " + (/^\d+$/.test(g) ? g + ". Grup" : g + " Grup") : ""); };
     const order = [], by = {}; for (const f of F2) { const k = nmG(f); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(f); }
-    order.sort((a, b) => a.localeCompare(b, "tr"));
+    const rk = k => /1\. Lig/.test(k) ? 0 : /2\. Lig/.test(k) ? 1 : 2; order.sort((a, b) => rk(a) - rk(b) || a.localeCompare(b, "tr"));
     return { t, d, groups: order.map(k => ({ n: k, m: by[k].map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: null, ga: null, pen: "", tr: XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || "") ? 1 : 0 })) })), n: F2.length, lo: 0 };
   }
   const F = L.filter(f => (t === "e" ? [2, 3, 848].includes(f.league.id) && trc(f) : pick(f)) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
