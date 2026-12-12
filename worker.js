@@ -67,16 +67,16 @@ async function hlChan(h) {
 // Reserve als de YouTube-RSS niets teruggeeft (komt geregeld voor): video's van de kanaalpagina zelf lezen
 let YRSS_BAD = 0;
 function hlNum(t) { const m = String(t || "").replace(/,/g, "").match(/([\d.]+)\s*([KMB])?/i); if (!m) return 0; return Math.round(+m[1] * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || "").toUpperCase()] || 1)); }
-async function hlChanVids(id) {
-  const x = await hlGet("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", 900);
-  const i = x.indexOf("ytInitialData = "); if (i < 0) return { c: "", v: [] };
-  const j = x.indexOf(";</script>", i); let d; try { d = JSON.parse(x.slice(i + 16, j)); } catch (e) { return { c: "", v: [] }; }
+async function hlChanVids(id) { return hlParseVids(await hlGet("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", 900)); }
+function hlParseVids(x, dbg) {
+  const i = x.indexOf("ytInitialData = "); if (i < 0) return { c: "", v: [], e: "noinit" };
+  const j = x.indexOf(";</script>", i); let d; try { d = JSON.parse(x.slice(i + 16, j)); } catch (e) { return { c: "", v: [], e: "json " + String(e.message).slice(0, 80) }; }
   const c = ((d.metadata || {}).channelMetadataRenderer || {}).title || "", out = [], seen = new Set(), now = Date.now();
   const walk = o => { if (!o || typeof o !== "object") return;
     if (o.videoRenderer && o.videoRenderer.videoId) { const v = o.videoRenderer; if (!seen.has(v.videoId)) { seen.add(v.videoId); const a = hlAge((v.publishedTimeText || {}).simpleText); out.push({ v: v.videoId, t: ((v.title || {}).runs || []).map(r => r.text).join("") || (v.title || {}).simpleText || "", p: a >= 0 ? now - a : 0, w: hlNum((v.viewCountText || {}).simpleText), s: 0 }); } return; }
     if (o.lockupViewModel && o.lockupViewModel.contentId) { const L = o.lockupViewModel, js = JSON.stringify(L); if (!seen.has(L.contentId)) { seen.add(L.contentId); const t = (((L.metadata || {}).lockupMetadataViewModel || {}).title || {}).content || ""; const ag = (js.match(/"content":"(\d+ (?:second|minute|hour|day|week|month|year)s? ago)"/) || [])[1], vw = (js.match(/"content":"([\d.,]+[KMB]?) views"/) || [])[1]; const a = hlAge(ag); out.push({ v: L.contentId, t, p: a >= 0 ? now - a : 0, w: hlNum(vw), s: 0 }); } return; }
     for (const k in o) walk(o[k]); };
-  walk(d); return { c, v: out.filter(e => e.p).slice(0, 15) };
+  walk(d); return { c, v: out.filter(e => e.p).slice(0, 15), raw: dbg ? out.slice(0, 3) : undefined, n: out.length };
 }
 async function hlFeed(h) {
   const id = await hlChan(h); if (!id) return { h, id: "", v: [] };
@@ -1569,7 +1569,7 @@ export default {
     if (u.pathname === "/vid" && u.searchParams.get("dbg") === "1") {
       const id = "UCyGa1YEx9ST66rYrJTGIKOw", o = {};
       try { const r = await fetch("https://www.youtube.com/feeds/videos.xml?channel_id=" + id, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ScoreAtlas)" } }); const t = await r.text(); o.rss = { st: r.status, len: t.length, ent: (t.match(/<entry>/g) || []).length, head: t.slice(0, 120) }; } catch (e) { o.rss = String(e); }
-      try { const r = await fetch("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", { headers: { "User-Agent": "Mozilla/5.0 (compatible; ScoreAtlas)", "Accept-Language": "en", "Cookie": "SOCS=CAI; CONSENT=YES+1" } }); const t = await r.text(); o.page = { st: r.status, len: t.length, init: t.indexOf("ytInitialData = "), lock: (t.match(/lockupViewModel/g) || []).length, vr: (t.match(/"videoRenderer"/g) || []).length, ago: (t.match(/ ago"/g) || []).length }; } catch (e) { o.page = String(e); }
+      try { const r = await fetch("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", { headers: { "User-Agent": "Mozilla/5.0 (compatible; ScoreAtlas)", "Accept-Language": "en", "Cookie": "SOCS=CAI; CONSENT=YES+1" } }); const t = await r.text(); o.page = { st: r.status, len: t.length }; const pr = hlParseVids(t, 1); o.direct = { e: pr.e, n: pr.n, ok: pr.v.length, raw: pr.raw }; const k = t.indexOf("lockupViewModel"); o.snip = t.slice(k, k + 700); } catch (e) { o.page = String(e); }
       try { const r = await hlChanVids(id); o.parsed = r.v.length; o.sample = r.v.slice(0, 2); } catch (e) { o.parsed = String(e); }
       return new Response(JSON.stringify(o), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
     }
