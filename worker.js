@@ -452,7 +452,9 @@ const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLig
 const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 505, 489, 496, 492, 85]); // Europese topclubs: CL-duels tussen twee van deze = canlı goltweets
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 // Alle Turkse clubs: Süper Lig, 1./2./3. Lig + Europese wedstrijden van Turkse clubs (gebruiker: iedereen trekken)
-const xTRK = f => f.league.id === 203 || (!!XLO[f.league.id] && (XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || ""))) || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
+// 2./3. Lig: alleen deze 6 grote clubs live (gebruiker)
+const XLOTOP = /^(Bursaspor|Ankaragüc[uü]|MKE Ankaragüc[uü]|Adana Demirspor|Eski[sş]ehirspor|Kar[sş][iı]yaka|Altay)\b/i;
+const xTRK = f => f.league.id === 203 || (!!XLO[f.league.id] && (XLOTOP.test(f.teams.home.name || "") || XLOTOP.test(f.teams.away.name || ""))) || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 const xDay = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10); // Istanbul-datum
 // Doğal dil: aynı tip tweet her seferinde aynı kalıpla çıkmasın (seed = maç id vb.)
@@ -666,7 +668,7 @@ async function xAuto(env) {
     const TRC = /Fenerbah|Galatasaray|Be[sş]ikta[sş]|Trabzon|Ba[sş]ak[sş]ehir|Samsunspor|G[oö]ztepe|Kas[ıi]mpa[sş]a|Rizespor|Konyaspor|Alanyaspor|Antalyaspor|Kayserispor|Sivasspor|Eyüpspor|Gaziantep|Kocaelispor|Gen[cç]lerbirli[gğ]i/i;
     const prio = f => [f.teams.home, f.teams.away].some(t => t.id === 611) ? 0 : [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) ? 1 : [f.teams.home, f.teams.away].some(t => TRC.test(t.name || "")) ? 2 : 3;
     const SD = (await ffKv(env, "xlu")) || {}; let sdc = false;
-    const loBig = L.filter(f => XLO[f.league.id] && (XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || ""))); // lagere liga's: alleen grote traditieclubs
+    const loBig = L.filter(f => XLO[f.league.id] && (XLOTOP.test(f.teams.home.name || "") || XLOTOP.test(f.teams.away.name || ""))); // lagere liga's: alleen de 6 grote clubs
     for (const f of mine.concat(loBig).sort((a, b) => prio(a) - prio(b) || a.fixture.timestamp - b.fixture.timestamp)) {
       if (sent >= 2) break;
       const id = f.fixture.id, t = f.fixture.timestamp * 1000; if (P["lu" + id] || !["NS", "1H"].includes(f.fixture.status.short) || t - now > 80 * 60000 || now - t > 12 * 60000) continue;
