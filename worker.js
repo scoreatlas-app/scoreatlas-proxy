@@ -1566,6 +1566,13 @@ export default {
       if (lid) { try { out = await kpAgg(env, ctx, lid); } catch (e) { out = { rows: [], done: 0, err: 1 }; } }
       return new Response(JSON.stringify(out), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
     }
+    if (u.pathname === "/vid" && u.searchParams.get("dbg") === "1") {
+      const id = "UCyGa1YEx9ST66rYrJTGIKOw", o = {};
+      try { const r = await fetch("https://www.youtube.com/feeds/videos.xml?channel_id=" + id, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ScoreAtlas)" } }); const t = await r.text(); o.rss = { st: r.status, len: t.length, ent: (t.match(/<entry>/g) || []).length, head: t.slice(0, 120) }; } catch (e) { o.rss = String(e); }
+      try { const r = await fetch("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", { headers: { "User-Agent": "Mozilla/5.0 (compatible; ScoreAtlas)", "Accept-Language": "en", "Cookie": "SOCS=CAI; CONSENT=YES+1" } }); const t = await r.text(); o.page = { st: r.status, len: t.length, init: t.indexOf("ytInitialData = "), lock: (t.match(/lockupViewModel/g) || []).length, vr: (t.match(/"videoRenderer"/g) || []).length, ago: (t.match(/ ago"/g) || []).length }; } catch (e) { o.page = String(e); }
+      try { const r = await hlChanVids(id); o.parsed = r.v.length; o.sample = r.v.slice(0, 2); } catch (e) { o.parsed = String(e); }
+      return new Response(JSON.stringify(o), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
+    }
     if (u.pathname === "/vid") {
       let out = '{"v":[]}'; try { out = await vidList(env); } catch (e) { out = JSON.stringify({ v: [], err: String(e && e.message || e).slice(0, 200) }); }
       return new Response(out, { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=600" } });
