@@ -66,6 +66,7 @@ async function hlChan(h) {
 }
 // Reserve als de YouTube-RSS niets teruggeeft (komt geregeld voor): video's van de kanaalpagina zelf lezen
 let YRSS_BAD = 0;
+function hlAgo(t) { const m = String(t).match(/(\d+)\s*(mo|s|m|h|d|w|y|sec|min|second|minute|hour|day|week|month|year)/i); if (!m) return ""; const u = { s: "second", sec: "second", m: "minute", min: "minute", h: "hour", d: "day", w: "week", mo: "month", y: "year" }[m[2].toLowerCase()] || m[2].toLowerCase(); return m[1] + " " + u; }
 function hlNum(t) { const m = String(t || "").replace(/,/g, "").match(/([\d.]+)\s*([KMB])?/i); if (!m) return 0; return Math.round(+m[1] * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || "").toUpperCase()] || 1)); }
 async function hlChanVids(id) { return hlParseVids(await hlGet("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", 900)); }
 function hlParseVids(x, dbg) {
@@ -74,7 +75,7 @@ function hlParseVids(x, dbg) {
   const c = ((d.metadata || {}).channelMetadataRenderer || {}).title || "", out = [], seen = new Set(), now = Date.now();
   const walk = o => { if (!o || typeof o !== "object") return;
     if (o.videoRenderer && o.videoRenderer.videoId) { const v = o.videoRenderer; if (!seen.has(v.videoId)) { seen.add(v.videoId); const a = hlAge((v.publishedTimeText || {}).simpleText); out.push({ v: v.videoId, t: ((v.title || {}).runs || []).map(r => r.text).join("") || (v.title || {}).simpleText || "", p: a >= 0 ? now - a : 0, w: hlNum((v.viewCountText || {}).simpleText), s: 0 }); } return; }
-    if (o.lockupViewModel && o.lockupViewModel.contentId) { const L = o.lockupViewModel, js = JSON.stringify(L); if (!seen.has(L.contentId)) { seen.add(L.contentId); const t = (((L.metadata || {}).lockupMetadataViewModel || {}).title || {}).content || ""; const CT = [...js.matchAll(/"content":"([^"]{1,60})"/g)].map(m => m[1]), ag = CT.find(x => /\d+\s*(?:second|minute|hour|day|week|month|year)s?\s+ago/i.test(x)), vw = CT.find(x => /^[\d.,]+\s*[KMB]?\s*views?$/i.test(x.trim())); const a = hlAge(ag); out.push({ v: L.contentId, t, p: a >= 0 ? now - a : 0, w: hlNum(vw), s: 0 }); } return; }
+    if (o.lockupViewModel && o.lockupViewModel.contentId) { const L = o.lockupViewModel, js = JSON.stringify(L); if (!seen.has(L.contentId)) { seen.add(L.contentId); const t = (((L.metadata || {}).lockupMetadataViewModel || {}).title || {}).content || ""; const CT = [...js.matchAll(/"(?:content|text)":"([^"]{1,60})"/g)].map(m => m[1]), ai = CT.findIndex(x => /\d+\s*(?:s|m|h|d|w|mo|y|sec|min|second|minute|hour|day|week|month|year)s?\.?\s+ago/i.test(x)), ag = ai >= 0 ? hlAgo(CT[ai]) : "", vw = (ai > 0 && /^[\d.,]+\s*[KMB]?(\s*views?)?$/i.test(CT[ai - 1].trim()) ? CT[ai - 1] : CT.find(x => /^[\d.,]+\s*[KMB]?\s*views?$/i.test(x.trim()))); const a = hlAge(ag); out.push({ v: L.contentId, t, p: a >= 0 ? now - a : 0, w: hlNum(vw), s: 0 }); } return; }
     for (const k in o) walk(o[k]); };
   walk(d); return { c, v: out.filter(e => e.p).slice(0, 15), raw: dbg ? out.slice(0, 3) : undefined, n: out.length };
 }
