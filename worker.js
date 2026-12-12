@@ -64,9 +64,25 @@ async function hlChan(h) {
   const m = t.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/) || t.match(/"externalId":"(UC[\w-]{22})"/) || t.match(/"channelId":"(UC[\w-]{22})"/);
   return m ? m[1] : "";
 }
+// Reserve als de YouTube-RSS niets teruggeeft (komt geregeld voor): video's van de kanaalpagina zelf lezen
+let YRSS_BAD = 0;
+function hlNum(t) { const m = String(t || "").replace(/,/g, "").match(/([\d.]+)\s*([KMB])?/i); if (!m) return 0; return Math.round(+m[1] * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || "").toUpperCase()] || 1)); }
+async function hlChanVids(id) {
+  const x = await hlGet("https://www.youtube.com/channel/" + id + "/videos?hl=en&gl=US", 900);
+  const i = x.indexOf("ytInitialData = "); if (i < 0) return { c: "", v: [] };
+  const j = x.indexOf(";</script>", i); let d; try { d = JSON.parse(x.slice(i + 16, j)); } catch (e) { return { c: "", v: [] }; }
+  const c = ((d.metadata || {}).channelMetadataRenderer || {}).title || "", out = [], seen = new Set(), now = Date.now();
+  const walk = o => { if (!o || typeof o !== "object") return;
+    if (o.videoRenderer && o.videoRenderer.videoId) { const v = o.videoRenderer; if (!seen.has(v.videoId)) { seen.add(v.videoId); const a = hlAge((v.publishedTimeText || {}).simpleText); out.push({ v: v.videoId, t: ((v.title || {}).runs || []).map(r => r.text).join("") || (v.title || {}).simpleText || "", p: a >= 0 ? now - a : 0, w: hlNum((v.viewCountText || {}).simpleText), s: 0 }); } return; }
+    if (o.lockupViewModel && o.lockupViewModel.contentId) { const L = o.lockupViewModel, js = JSON.stringify(L); if (!seen.has(L.contentId)) { seen.add(L.contentId); const t = (((L.metadata || {}).lockupMetadataViewModel || {}).title || {}).content || ""; const ag = (js.match(/"content":"(\d+ (?:second|minute|hour|day|week|month|year)s? ago)"/) || [])[1], vw = (js.match(/"content":"([\d.,]+[KMB]?) views"/) || [])[1]; const a = hlAge(ag); out.push({ v: L.contentId, t, p: a >= 0 ? now - a : 0, w: hlNum(vw), s: 0 }); } return; }
+    for (const k in o) walk(o[k]); };
+  walk(d); return { c, v: out.filter(e => e.p).slice(0, 15) };
+}
 async function hlFeed(h) {
   const id = await hlChan(h); if (!id) return { h, id: "", v: [] };
+  if (Date.now() < YRSS_BAD) { const r = await hlChanVids(id); return { h, id, c: r.c || h, v: r.v }; }
   const x = await hlGet("https://www.youtube.com/feeds/videos.xml?channel_id=" + id, 900);
+  if (!/<entry>/.test(x)) { YRSS_BAD = Date.now() + 30 * 60e3; const r = await hlChanVids(id); return { h, id, c: r.c || h, v: r.v }; }
   const an = (x.match(/<author>\s*<name>([^<]*)<\/name>/) || [])[1] || h;
   const v = [...x.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(e => ({ v: (e[1].match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1], t: (e[1].match(/<title>([^<]*)<\/title>/) || [])[1] || "", p: Date.parse((e[1].match(/<published>([^<]*)<\/published>/) || [])[1] || "") || 0, w: +((e[1].match(/<media:statistics views="(\d+)"/) || [])[1] || 0), s: /youtube\.com\/shorts\//.test(e[1]) ? 1 : 0 })).filter(e => e.v).map(e => ({ ...e, t: e.t.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">") }));
   return { h, id, c: an.replace(/&amp;/g, "&"), v };
@@ -142,7 +158,7 @@ async function vidList(env) {
   let CL = []; try { CL = await vidClubs(env); } catch (e) {}
   // clubvideo's: per aanroep max. 3 clubkanalen verversen (Cloudflare-limiet op subverzoeken), de rest uit de bewaarde lijst
   const ak = new Request("https://x.cache/vidclubv/v1"); let A = {}; try { const h2 = await c.match(ak); if (h2) A = await h2.json(); } catch (e) {}
-  const todo = CL.filter(x => !A[x.ti] || Date.now() - A[x.ti].t > 30 * 60e3).sort((a, b) => ((A[a.ti] || {}).t || 0) - ((A[b.ti] || {}).t || 0)).slice(0, 3);
+  const todo = CL.filter(x => !A[x.ti] || Date.now() - A[x.ti].t > 30 * 60e3).sort((a, b) => ((A[a.ti] || {}).t || 0) - ((A[b.ti] || {}).t || 0)).slice(0, 2);
   await Promise.all(todo.map(async x => { try { const f = await hlFeed(x.id); A[x.ti] = { t: Date.now(), v: f.v.slice(0, 6).map(e => ({ v: e.v, t: e.t, p: e.p, w: e.w || 0, s: e.s || 0, k: "club", ti: x.ti, c: x.n })) }; } catch (e) {} }));
   if (todo.length) { try { await c.put(ak, new Response(JSON.stringify(A), { headers: { "Cache-Control": "public, max-age=604800" } })); } catch (e) {} }
   FS.push(...CL.map(x => (A[x.ti] || {}).v || []));
