@@ -133,14 +133,25 @@ async function hlFind(q) {
 // ---- Keşfet: son videolar van officiële kanalen (alleen YouTube-insluiting) ----
 const VIDC = { uefa: ["UEFA", "UCyGa1YEx9ST66rYrJTGIKOw"], trt: ["TRT Spor", "@trtspor"], bein: ["beIN SPORTS Türkiye", BTR], tivibu: ["Tivibu Spor", "UCzzylIZKbeIDhohxAaQFy1Q"], tandem: ["Tandem Sports", "UCi5gpuoQNf706qhj02QIcBw"], serhat: ["Serhat Akın", "UCQYPWxOCsligWKDsrwZrF9g"], neo: ["NEO Spor", "UC4zFh-UMghh8zzTiZMOYVRQ"] };
 // Süper Lig-clubs: officieel (geverifieerd) YouTube-kanaal automatisch zoeken, 30 dagen bewaren
+// Officiële YouTube-kanalen van Turkse clubs uit Wikidata (P2397), 30 dagen bewaard — YouTube-zoeken wordt vaak geblokkeerd
+async function wdClubYT() {
+  const c = caches.default, key = new Request("https://x.cache/wdyt/v1");
+  const h = await c.match(key); if (h) { try { return await h.json(); } catch (e) {} }
+  const q = 'SELECT ?l ?e ?yt WHERE { ?i wdt:P31/wdt:P279* wd:Q476028; wdt:P17 wd:Q43; wdt:P2397 ?yt. OPTIONAL { ?i rdfs:label ?l. FILTER(lang(?l)="tr") } OPTIONAL { ?i rdfs:label ?e. FILTER(lang(?e)="en") } }';
+  let L = [];
+  try { const r = await fetch("https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(q), { headers: { "User-Agent": "ScoreAtlas/1.0 (https://scoreatlas.org)", Accept: "application/sparql-results+json" } }); if (r.ok) { const j = await r.json(); L = ((j.results || {}).bindings || []).map(b => ({ n: [(b.l || {}).value, (b.e || {}).value].filter(Boolean), yt: (b.yt || {}).value })).filter(x => /^UC[\w-]{22}$/.test(x.yt || "")); } } catch (e) {}
+  if (L.length) await c.put(key, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=2592000" } }));
+  return L;
+}
 async function vidClubs(env) {
-  const c = caches.default, key = new Request("https://x.cache/vidclubs/v2");
+  const c = caches.default, key = new Request("https://x.cache/vidclubs/v3");
   let M = {}; try { const h = await c.match(key); if (h) M = await h.json(); } catch (e) {}
   const now = new Date(), y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
   let T = []; try { T = (await capi(env, "/teams?league=203&season=" + y, 604800)).map(x => x.team).filter(Boolean); } catch (e) {}
   const FIX = { 611: "UCgqlho3-8a6FmDqQm7Q6gJw", 549: "@Besiktas", 645: "@Galatasaray", 998: "@Trabzonspor" };
-  let tried = 0, ch = false;
+  let tried = 0, ch = false, WD = null;
   for (const t of T) {
+    if (!(M[t.id] && M[t.id].id) && !FIX[t.id]) { if (!WD) WD = await wdClubYT().catch(() => []); const fk = x => hlN(x).replace(/\b(sk|fk|jk|as|a s|spor kulubu|kulubu|futbol)\b/g, " ").replace(/\s+/g, " ").trim(); const w = WD.filter(x => !x.n.some(n => /kadin|women|bayan|basketbol|voleybol|u19|u21|genclik|akademi/.test(hlN(n)))).find(x => x.n.some(n => hlTeam(t.name, hlN(n)) || fk(n) === fk(t.name))); if (w) { M[t.id] = { id: w.yt, n: t.name, t: Date.now(), src: "wd" }; ch = true; continue; } }
     if (M[t.id] && (M[t.id].id || Date.now() - (M[t.id].t || 0) < 2 * 3600e3)) continue;
     if (FIX[t.id] && /^UC/.test(FIX[t.id])) { M[t.id] = { id: FIX[t.id], n: t.name, t: Date.now() }; ch = true; continue; }
     if (FIX[t.id]) { if (tried >= 2) continue; tried++; const hid = await hlChan(FIX[t.id]).catch(() => ""); if (hid) { M[t.id] = { id: hid, n: t.name, t: Date.now() }; ch = true; continue; } }
