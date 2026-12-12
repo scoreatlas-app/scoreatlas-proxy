@@ -452,7 +452,7 @@ const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLig
 const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 505, 489, 496, 492, 85]); // Europese topclubs: CL-duels tussen twee van deze = canlı goltweets
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 // Alle Turkse clubs: Süper Lig, 1./2./3. Lig + Europese wedstrijden van Turkse clubs (gebruiker: iedereen trekken)
-const xTRK = f => f.league.id === 203 || !!XLO[f.league.id] || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
+const xTRK = f => f.league.id === 203 || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 const xDay = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10); // Istanbul-datum
 // Doğal dil: aynı tip tweet her seferinde aynı kalıpla çıkmasın (seed = maç id vb.)
@@ -711,7 +711,7 @@ async function xAuto(env) {
     // 2-b) alt ligler: programma met görsel (l = 1.+2. Lig, k = 3. Lig), ~11:00-14:00 TSİ, link naar de competitiepagina
     { const hr = new Date(now + 3 * 36e5).getUTCHours(), tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
       for (const [ty, ids, url, tg] of [["l", [204, 205], "tr-1-lig.html", "#1Lig #2Lig"], ["k", [552, 553, 554, 555], "tr-3-lig.html", "#3Lig"]]) {
-        const kk = ty + "bul" + day; if (P[kk] || sent >= 3 || hr < 11 || hr >= 14) continue;
+        const kk = ty + "bul" + day; if (true) continue; // uit: gebruiker wil voor de lagere liga's alleen uitslagen + stand
         const g = L.filter(f => ids.includes(f.league.id) && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
         if (!g.length) { await note(kk); continue; }
         const im = await xAutoImg(env, ty + "-" + day); if (!im && hr < 12) continue; // görsel nog niet klaar: even wachten
@@ -722,9 +722,21 @@ async function xAuto(env) {
         try { await xPost(env, txt, null, im ? [im] : null); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "lobul " + String(e.message).slice(0, 200) }); }
         await note(kk);
       } }
+    // 2d) alt ligler: uitslagen + puan durumu als görsels (1 tweet per competitie, ~22:50–23:59 TSİ)
+    { const hr = new Date(now + 3 * 36e5).getUTCHours(), mi = new Date(now + 3 * 36e5).getUTCMinutes();
+      if (hr === 23 || (hr === 22 && mi >= 50)) {
+        for (const [ty, ids, nm, url, tg, sts] of [["r1", [204], "Trendyol 1. Lig", "tr-1-lig.html", "#1Lig", ["st-204"]], ["r2", [205], "Nesine 2. Lig", "tr-2-lig.html", "#2Lig", ["st-205"]], ["r3", [552, 553, 554, 555], "Nesine 3. Lig", "tr-3-lig.html", "#3Lig", ["st-3a", "st-3b"]]]) {
+          const kk = ty + "res" + day; if (P[kk] || sent >= 3) continue;
+          const fin = L.filter(f => ids.includes(f.league.id) && /^(FT|AET|PEN)$/.test(f.fixture.status.short)); if (!fin.length) { await note(kk); continue; }
+          const im = await xAutoImg(env, ty + "-" + day); if (!im) { if (hr === 23 && mi >= 40) await note(kk); continue; }
+          const M = [im]; for (const sn of sts) { const x = await xAutoImg(env, sn + "-" + day); if (x) M.push(x); }
+          const txt = "🏁 " + nm + "'de günün sonuçları ve güncel puan durumu 👇\n\nTüm maçlar: https://scoreatlas.org/" + url + "\n\n" + tg;
+          try { await xPost(env, txt, null, M.slice(0, 4)); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "res " + String(e.message).slice(0, 200) }); }
+          await note(kk);
+        } } }
     // 2c) alt ligler: uitslagen van de dag (1x, ~21:00 TSİ, als draad)
     { const hr = new Date(now + 3 * 36e5).getUTCHours(), kl = "alt" + day;
-      if (sent < 2 && !P[kl] && hr >= 21) {
+      if (false && sent < 2 && !P[kl] && hr >= 21) { // vervangen door 2d (görsels)
         const fin = L.filter(f => XLO[f.league.id] && /^(FT|AET|PEN)$/.test(f.fixture.status.short)), open = L.some(f => XLO[f.league.id] && !/^(FT|AET|PEN|PST|CANC|ABD|AWD|WO)$/.test(f.fixture.status.short));
         if (fin.length && !open) {
           const ll = []; for (const nm of ["2. Lig", "3. Lig"]) { const g = fin.filter(f => XLO[f.league.id][0] === nm); if (!g.length) continue; ll.push("", "🇹🇷 " + nm); for (const f of g) ll.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name); }
@@ -888,7 +900,7 @@ async function xGoalStep(env) {
   await xLoFill(env);
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const tok = await ffKv(env, "xtok"); if (!tok || !tok.rt) return;
-  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-" + Object.keys(XLO).join("-"), env); } catch (e) { return; }
+  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-"), env); } catch (e) { return; }
   const S = (await ffKv(env, "xg")) || {}, seen = {}; let ch = false, sent = 0;
   // Arda Güler: elk doelpunt van hem (Real Madrid; La Liga, Copa del Rey, Europa) apart tweeten
   if (L.some(f => f.teams.home.id === 541 || f.teams.away.id === 541)) {
@@ -1198,12 +1210,12 @@ async function gfxData(env, t, d) {
   const L = await apiJ("/fixtures?date=" + d + "&timezone=Europe/Istanbul", env), done = f => /^(FT|AET|PEN)$/.test(f.fixture.status.short);
   const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16), trc = f => [f.teams.home, f.teams.away].some(x => XBIG.has(x.id) || GTRN.test(x.name || ""));
   const pick = f => GBL[f.league.id] && ([203, 206, 2, 3, 848].includes(f.league.id) || GTOP.has(f.teams.home.id) || GTOP.has(f.teams.away.id));
-  if (t === "l" || t === "k") { // alt ligler: l = 1. + 2. Lig, k = 3. Lig (TSİ-tijden)
-    const ids = t === "l" ? [204, 205] : [552, 553, 554, 555], F2 = L.filter(f => ids.includes(f.league.id) && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+  if (t === "l" || t === "k" || /^r[123]$/.test(t)) { // alt ligler: l = 1.+2. Lig, k = 3. Lig (programma); r1/r2/r3 = uitslagen 1./2./3. Lig
+    const RS = /^r[123]$/.test(t), ids = t === "l" ? [204, 205] : t === "k" || t === "r3" ? [552, 553, 554, 555] : t === "r1" ? [204] : [205], F2 = L.filter(f => ids.includes(f.league.id) && (RS ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
     const nmG = f => { const n = f.league.name || ""; const g = (n.match(/(?:Group|Grup)\s*(\d+|[A-Za-zÇŞİÖÜçşıöü]+)/i) || [])[1]; return (f.league.id === 204 ? "Trendyol 1. Lig" : f.league.id === 205 ? "Nesine 2. Lig" : "Nesine 3. Lig") + (g ? " · " + (/^\d+$/.test(g) ? g + ". Grup" : g + " Grup") : ""); };
     const order = [], by = {}; for (const f of F2) { const k = nmG(f); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(f); }
     const rk = k => /1\. Lig/.test(k) ? 0 : /2\. Lig/.test(k) ? 1 : 2; order.sort((a, b) => rk(a) - rk(b) || a.localeCompare(b, "tr"));
-    return { t, d, groups: order.map(k => ({ n: k, m: by[k].map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: null, ga: null, pen: "", tr: XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || "") ? 1 : 0 })) })), n: F2.length, lo: 0 };
+    return { t, d, groups: order.map(k => ({ n: k, m: by[k].map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: RS ? f.goals.home : null, ga: RS ? f.goals.away : null, pen: RS && f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty.home + "-" + f.score.penalty.away : "", tr: XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || "") ? 1 : 0 })) })), n: F2.length, lo: 0 };
   }
   const F = L.filter(f => (t === "e" ? [2, 3, 848].includes(f.league.id) && trc(f) : pick(f)) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
   const groups = []; for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 78, 61]) { const g = F.filter(f => f.league.id === lid); if (!g.length) continue;
@@ -1673,11 +1685,11 @@ export default {
       }
       return JJ({ error: "Not found" }, 404);
     }
-    { const pm = /^\/pub\/gfx\/(b|r|e|l|k)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
+    { const pm = /^\/pub\/gfx\/(b|r|e|l|k|r1|r2|r3)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
     // Hakem istatistikleri (sadece toplu sayılar, okuma): /pub/refs/203.txt → "isim|maç|sarı|kırmızı|penaltı|gol|faul|faulMaç"
     { const rm = /^\/pub\/refs\/(\d{1,5})\.txt$/.exec(u.pathname); if (rm && env.CHAT) { const r = await env.CHAT.get(env.CHAT.idFromName("__refs")).fetch("https://chat/rget"); let a = []; try { a = await r.json(); } catch (e) {} const L = (Array.isArray(a) ? a : []).filter(v => String(v.id) === rm[1]).sort((x, y) => y.s - x.s)[0]; const out = L ? ["L=" + L.n + " S=" + L.s + " T=" + new Date(L.t || 0).toISOString()].concat(Object.entries(L.rows || {}).map(([n, q]) => [n, q.m, q.y, q.r, q.p, q.g, q.f, q.fc].join("|"))) : ["L=none"]; return new Response(out.join("\n"), { headers: { "content-type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=600", "access-control-allow-origin": "*" } }); } }
     // SEO: lig başına puan durumu + takım başına son 5 sonuç / sıradaki 3 maç (statik kulüp sayfaları için, günde 1 kez GitHub Actions okur)
-    { const sm = /^\/pub\/seo\/(\d{1,5})\.json$/.exec(u.pathname); if (sm) { const lid = +sm[1], ck = new Request("https://x.cache/seo/v1/" + lid), hit = await caches.default.match(ck); if (hit) return new Response(hit.body, { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=3600" } });
+    { const sm = /^\/pub\/seo\/(\d{1,5})\.json$/.exec(u.pathname); if (sm) { const lid = +sm[1], ck = new Request("https://x.cache/seo/v1/" + lid), hit = u.searchParams.get("fresh") ? null : await caches.default.match(ck); if (hit) return new Response(hit.body, { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=3600" } });
       try { const lg = (await apiJ("/leagues?id=" + lid + "&current=true", env))[0]; const cs = lg && (lg.seasons || []).find(x => x.current); if (!cs) return new Response(JSON.stringify({ lid, err: "no season" }), { status: 404, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
         const season = cs.year, st = (await apiJ("/standings?league=" + lid + "&season=" + season, env))[0], G = (st && st.league && st.league.standings) || [];
         const rows = []; G.forEach((g, gi) => g.forEach(t => rows.push({ id: t.team.id, name: t.team.name, logo: t.team.logo, rank: t.rank, grp: G.length > 1 ? (t.group || "") : "", pts: t.points, pl: t.all.played, w: t.all.win, d: t.all.draw, l: t.all.lose, gf: t.all.goals.for, ga: t.all.goals.against, gd: t.goalsDiff, form: t.form || "" })));
@@ -1687,7 +1699,7 @@ export default {
         for (const k in fx) { fx[k].last = fx[k].last.sort((x, y) => y.t - x.t).slice(0, 5); fx[k].next = fx[k].next.sort((x, y) => x.t - y.t).slice(0, 3); }
         const res = new Response(JSON.stringify({ lid, name: lg.league.name, country: lg.country && lg.country.name, season, rows, fx, at: now }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=21600" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res;
       } catch (e) { return new Response(JSON.stringify({ lid, err: String(e.message || e) }), { status: 502, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } }); } } }
-    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = ["r", "e", "l", "k"].includes(u.searchParams.get("t")) ? u.searchParams.get("t") : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
+    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = ["r", "e", "l", "k", "r1", "r2", "r3"].includes(u.searchParams.get("t")) ? u.searchParams.get("t") : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
       const ck = new Request("https://x.cache/gfx/" + t + "/" + d + "/" + (u.searchParams.get("f") || "j")), hit = await caches.default.match(ck); if (hit) { const h = new Headers(hit.headers); Object.entries(cors).forEach(([k, v]) => h.set(k, v)); return new Response(hit.body, { headers: h }); }
       try { const G = await gfxData(env, t, d), txt = u.searchParams.get("f") === "txt"; const body = txt ? ["N=" + G.n + " LO=" + G.lo + " T=" + G.t + " D=" + G.d].concat(...G.groups.map(g => ["G|" + g.n].concat(g.m.map(m => ["M", m.t, m.h, m.a, m.gh == null ? "-" : m.gh, m.ga == null ? "-" : m.ga, m.pen || "-", m.tr ? 1 : 0].join("|"))))).join("\n") : JSON.stringify(G);
         const res = new Response(body, { headers: { ...cors, "content-type": (txt ? "text/plain" : "application/json") + "; charset=utf-8", "Cache-Control": "public, max-age=300" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res; } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: { ...cors, "content-type": "application/json" } }); } }
