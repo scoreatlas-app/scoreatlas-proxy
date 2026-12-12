@@ -1074,39 +1074,37 @@ function kpRow(x, lid) {
   return { id: P.id, n: P.name, t: (st.team || {}).name || "", tl: (st.team || {}).logo || "", a, sv, cg, ps: (st.penalty || {}).saved || 0, rt: +gm.rating || 0, sp: sv + cg ? sv / (sv + cg) * 100 : null, svm: sv / a, cgm: cg / a };
 }
 async function kpAgg(env, ctx, lid) {
-  const c = caches.default, key = new Request("https://x.cache/keep/v1/" + lid);
-  let st = null; { const h = await c.match(key); if (h) try { st = await h.json(); } catch (e) {} }
+  // "kp:" = laatste complete tabel, "kpw:" = opbouw in uitvoering (Durable Object = wereldwijd één toestand)
+  let st = null, w = null; try { st = await ffKv(env, "kp:" + lid); } catch (e) {}
   const fresh = st && st.done && Date.now() - st.t < 6 * 3600e3;
   if (fresh) return { rows: st.rows, done: 1, s: st.s };
-  const work = async () => {
-    let w = st && !st.done ? st : null;
-    if (!w) {
+  const step = async () => {
+    try { w = await ffKv(env, "kpw:" + lid); } catch (e) {}
+    if (!w || !w.next || Date.now() - (w.t0 || 0) > 3 * 3600e3) {
       let season = new Date().getUTCFullYear(); try { const L = await capi(env, "/leagues?id=" + lid + "&current=true", 86400); const ss = ((L[0] || {}).seasons || []).find(x => x.current); if (ss) season = ss.year; } catch (e) {}
-      w = { s: season, tot: 0, next: 1, rows: {}, old: st && st.rows ? st.rows : null, t0: Date.now() };
+      w = { s: season, tot: 0, next: 1, rows: {}, t0: Date.now() };
     }
     const B = []; for (let n = w.next; n < w.next + 10 && (!w.tot || n <= Math.min(w.tot, 40)); n++) B.push(n);
     const R = await Promise.all(B.map(n => apiPg(env, "/players?league=" + lid + "&season=" + w.s + "&page=" + n).catch(() => null)));
-    let bad = false; R.forEach((x, i) => { if (!x) { bad = true; return; } if (x.tot) w.tot = x.tot; for (const y of x.r) { const k = kpRow(y, lid); if (k && !w.rows[k.id]) w.rows[k.id] = k; } });
-    if (!bad) w.next += B.length; else w.next += R.findIndex(x => !x) < 0 ? B.length : Math.max(0, R.findIndex(x => !x));
+    let k = 0; for (; k < R.length && R[k]; k++) { const x = R[k]; if (x.tot) w.tot = x.tot; for (const y of x.r) { const q = kpRow(y, lid); if (q && !w.rows[q.id]) w.rows[q.id] = q; } }
+    w.next += k;
     const done = w.tot && w.next > Math.min(w.tot, 40);
-    const out = done ? { done: 1, t: Date.now(), s: w.s, rows: Object.values(w.rows) } : w;
-    await c.put(key, new Response(JSON.stringify(out), { headers: { "Cache-Control": "public, max-age=" + (done ? 86400 : 1800) } }));
-    return out;
+    if (done) { const out = { done: 1, t: Date.now(), s: w.s, rows: Object.values(w.rows) }; await ffKv(env, "kp:" + lid, out); await ffKv(env, "kpw:" + lid, {}); return out; }
+    await ffKv(env, "kpw:" + lid, w); return null;
   };
-  if (st && st.done) { ctx.waitUntil(work().catch(() => {})); return { rows: st.rows, done: 1, s: st.s }; } // oud resultaat direct, op de achtergrond verversen
-  const w = await work();
-  if (w.done) return { rows: w.rows, done: 1, s: w.s };
-  return { rows: w.old || Object.values(w.rows), done: 0, p: w.tot ? Math.round((w.next - 1) / Math.min(w.tot, 40) * 100) : 5, s: w.s };
+  if (st && st.done) { ctx.waitUntil(step().catch(() => {})); return { rows: st.rows, done: 1, s: st.s }; } // oud resultaat direct tonen, op de achtergrond verversen
+  const out = await step();
+  if (out) return { rows: out.rows, done: 1, s: out.s };
+  return { rows: Object.values((w && w.rows) || {}), done: 0, p: w && w.tot ? Math.round((w.next - 1) / Math.min(w.tot, 40) * 100) : 5, s: w && w.s };
 }
 
 // ---- Trainerskaart (huidige club per trainer, uit de laatste opstellingen): server-side, in stapjes, gedeeld ----
 const CMLG = [203, 204, 39, 140, 135, 78, 61, 88, 94, 144, 40, 179, 207, 218, 113, 119, 103, 197, 106, 235, 333, 210, 286, 345, 271, 283, 172, 253, 71, 128, 262, 307];
 async function cmAgg(env, ctx) {
-  const c = caches.default, key = new Request("https://x.cache/coachmap/v1");
-  let st = null; { const h = await c.match(key); if (h) try { st = await h.json(); } catch (e) {} }
+  let st = null; try { st = await ffKv(env, "cmap"); } catch (e) {}
   if (st && st.done && Date.now() - st.t < 6 * 3600e3) return st;
   const work = async () => {
-    let w = st && !st.done ? st : { i: 0, CM: {}, TC: {}, old: st && st.done ? { CM: st.CM, TC: st.TC } : null };
+    let w = st && !st.done ? st : { i: 0, CM: st && st.done ? st.CM : {}, TC: st && st.done ? st.TC : {} };
     const y = new Date().getUTCFullYear(), m = new Date().getUTCMonth(), S = m >= 6 ? y : y - 1;
     const B = CMLG.slice(w.i, w.i + 5);
     await Promise.all(B.map(async l => {
@@ -1114,19 +1112,19 @@ async function cmAgg(env, ctx) {
         const F = await apiJ("/fixtures?league=" + l + "&season=" + ([71, 128, 253, 262, 113, 103, 307].includes(l) ? S + 1 : S) + "&last=12", env), ids = F.map(f => f.fixture.id);
         for (let i = 0; i < ids.length; i += 20) {
           const X = await apiJ("/fixtures?ids=" + ids.slice(i, i + 20).join("-"), env);
-          for (const f of X) { const t = f.fixture.timestamp || 0; for (const u of f.lineups || []) { const co = u.coach || {}, tm = u.team || {}; if (!co.id || !tm.id) continue; if (!w.CM[co.id] || w.CM[co.id].t < t) w.CM[co.id] = { id: tm.id, name: tm.name, logo: tm.logo, t, n: co.name }; if (!w.TC[tm.id] || w.TC[tm.id].t < t) w.TC[tm.id] = { c: co.id, n: co.name, t }; } }
+          for (const f of X) { const t = f.fixture.timestamp || 0; for (const u of f.lineups || []) { const co = u.coach || {}, tm = u.team || {}; if (!co.id || !tm.id) continue; if (!w.CM[co.id] || w.CM[co.id].t < t) w.CM[co.id] = { id: tm.id, name: tm.name, t, n: co.name }; if (!w.TC[tm.id] || w.TC[tm.id].t < t) w.TC[tm.id] = { c: co.id, n: co.name, t }; } }
         }
       } catch (e) {}
     }));
     w.i += B.length;
     const out = w.i >= CMLG.length ? { done: 1, t: Date.now(), CM: w.CM, TC: w.TC } : w;
-    await c.put(key, new Response(JSON.stringify(out), { headers: { "Cache-Control": "public, max-age=" + (out.done ? 86400 : 1800) } }));
+    await ffKv(env, "cmap", out.done ? out : { i: w.i, CM: w.CM, TC: w.TC });
     return out;
   };
-  if (st && st.done) { ctx.waitUntil(work().catch(() => {})); return st; }
+  if (st && st.done) { if (!st.ref || Date.now() - st.ref > 600e3) { st.ref = Date.now(); try { await ffKv(env, "cmap", st); } catch (e) {} ctx.waitUntil(work().catch(() => {})); } return st; }
   const w = await work();
   if (w.done) return w;
-  return { done: 0, p: Math.round(w.i / CMLG.length * 100), CM: (w.old || w).CM, TC: (w.old || w).TC };
+  return { done: 0, p: Math.round(w.i / CMLG.length * 100), CM: w.CM, TC: w.TC };
 }
 const LGAGG = new Map();
 async function lgAgg(env, ctx, lid, season) {
@@ -1283,7 +1281,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -1559,7 +1557,7 @@ export default {
       return new Response(JSON.stringify(r || []), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=86400" } });
     }
     if (u.pathname === "/coachmap") {
-      let out = { done: 0, CM: {}, TC: {} }; try { const r = await cmAgg(env, ctx); out = { done: r.done ? 1 : 0, p: r.p, CM: r.CM, TC: r.TC }; } catch (e) { out.err = 1; }
+      let out = { done: 0, CM: {}, TC: {} }; try { const r = await cmAgg(env, ctx); const CM = {}; for (const k in r.CM || {}) { const x = r.CM[k]; CM[k] = { ...x, logo: x.logo || "https://media.api-sports.io/football/teams/" + x.id + ".png" }; } out = { done: r.done ? 1 : 0, p: r.p, CM, TC: r.TC }; } catch (e) { out.err = 1; }
       return new Response(JSON.stringify(out), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } });
     }
     if (u.pathname === "/keep") {
