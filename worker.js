@@ -701,12 +701,26 @@ async function xAuto(env) {
           const dg = dl.getUTCDate() + " " + AY[dl.getUTCMonth()], head = pk(["Günaydın! ☀️ Bugün sahada neler var, " + dg + ":", "📅 Bugünün maç programı (" + dg + "):", dg + " · Bugün izlenecek maçlar 👇", "Bugün kimler sahada? ⚽ " + dg + " programı:"], dl.getUTCDate()), tags = "\n\nSaatler TSİ.";
           const t1 = xFit([head, ...lines], 280 - tags.length - 2) ; const used = t1.split("\n").length - 1, rest = lines.slice(used).filter((x, i, A) => !(x === "" && i === 0));
           try { const bim = await xAutoImg(env, "b-" + day); const r = await xPost(env, t1 + tags, null, bim ? [bim] : null); sent++; let last = r && r.id; if (rest.length && last) { try { const r2 = await xPost(env, "Devamı:\n" + xFit(rest, 265), last); if (r2 && r2.id) last = r2.id; } catch (e) {} }
-            const lo = L.filter(f => XLO[f.league.id] && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+            const lo = []; // alt ligler krijgen nu een eigen tweet met görsel (2-b)
             if (lo.length && last) { const ll = []; for (const nm of ["2. Lig", "3. Lig"]) { const g = lo.filter(f => XLO[f.league.id][0] === nm); if (!g.length) continue; ll.push("", "🇹🇷 " + nm); for (const f of g) ll.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
               let rem = ll, n = 0; while (rem.length && n < 3) { const hd = n ? "Alt ligler, devamı:" : pk(["Alt liglerde de bugün maç var 👇", "2. ve 3. Lig'de bugünün programı:", "Alt ligleri takip edenler için bugünün maçları:"], dl.getUTCDate()); const t = xFit([hd, ...rem], 270); const used = t.split("\n").length - 1; if (used <= 0) break; rem = rem.slice(used); while (rem.length && rem[0] === "") rem = rem.slice(1); try { const rr = await xPost(env, t, last); if (rr && rr.id) last = rr.id; } catch (e) { break; } n++; } }
           } catch (e) { await ffKv(env, "xerr", { t: now, e: "bul " + String(e.message).slice(0, 200) }); }
         }
         await note(kb);
+      } }
+    // 2-b) alt ligler: programma met görsel (l = 1.+2. Lig, k = 3. Lig), ~11:00-14:00 TSİ, link naar de competitiepagina
+    { const hr = new Date(now + 3 * 36e5).getUTCHours(), tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
+      for (const [ty, ids, url, tg] of [["l", [204, 205], "tr-1-lig.html", "#1Lig #2Lig"], ["k", [552, 553, 554, 555], "tr-3-lig.html", "#3Lig"]]) {
+        const kk = ty + "bul" + day; if (P[kk] || sent >= 3 || hr < 11 || hr >= 14) continue;
+        const g = L.filter(f => ids.includes(f.league.id) && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+        if (!g.length) { await note(kk); continue; }
+        const im = await xAutoImg(env, ty + "-" + day); if (!im && hr < 12) continue; // görsel nog niet klaar: even wachten
+        const n1 = g.filter(f => f.league.id === 204).length, n2 = g.filter(f => f.league.id === 205).length, fav = g.filter(f => XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || "")).slice(0, 3);
+        const L1 = ty === "l" ? ["📅 Alt liglerde bugün", "", ...(n1 ? ["Trendyol 1. Lig: " + n1 + " maç"] : []), ...(n2 ? ["Nesine 2. Lig: " + n2 + " maç"] : []), "", "İlk düdük " + tk(g[0]) + "'te (TSİ)."]
+          : ["⚽ Nesine 3. Lig'de bugün " + g.length + " maç var", ...(fav.length ? ["", ...fav.map(f => tk(f) + " · " + f.teams.home.name + " - " + f.teams.away.name)] : ["", "İlk düdük " + tk(g[0]) + "'te (TSİ)."])];
+        const txt = xFit(L1, 200) + "\n\nTüm maçlar ve canlı skor 👇\nhttps://scoreatlas.org/" + url + "\n\n" + tg;
+        try { await xPost(env, txt, null, im ? [im] : null); sent++; } catch (e) { await ffKv(env, "xerr", { t: now, e: "lobul " + String(e.message).slice(0, 200) }); }
+        await note(kk);
       } }
     // 2c) alt ligler: uitslagen van de dag (1x, ~21:00 TSİ, als draad)
     { const hr = new Date(now + 3 * 36e5).getUTCHours(), kl = "alt" + day;
@@ -1184,6 +1198,13 @@ async function gfxData(env, t, d) {
   const L = await apiJ("/fixtures?date=" + d + "&timezone=Europe/Istanbul", env), done = f => /^(FT|AET|PEN)$/.test(f.fixture.status.short);
   const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16), trc = f => [f.teams.home, f.teams.away].some(x => XBIG.has(x.id) || GTRN.test(x.name || ""));
   const pick = f => GBL[f.league.id] && ([203, 206, 2, 3, 848].includes(f.league.id) || GTOP.has(f.teams.home.id) || GTOP.has(f.teams.away.id));
+  if (t === "l" || t === "k") { // alt ligler: l = 1. + 2. Lig, k = 3. Lig (TSİ-tijden)
+    const ids = t === "l" ? [204, 205] : [552, 553, 554, 555], F2 = L.filter(f => ids.includes(f.league.id) && f.fixture.status.short === "NS").sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
+    const nmG = f => { const n = f.league.name || ""; const g = (n.match(/(?:Group|Grup)\s*(\d+|[A-Za-zÇŞİÖÜçşıöü]+)/i) || [])[1]; return (f.league.id === 204 ? "Trendyol 1. Lig" : f.league.id === 205 ? "Nesine 2. Lig" : "Nesine 3. Lig") + (g ? " · " + (/^\d+$/.test(g) ? g + ". Grup" : g + " Grup") : ""); };
+    const order = [], by = {}; for (const f of F2) { const k = nmG(f); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(f); }
+    order.sort((a, b) => a.localeCompare(b, "tr"));
+    return { t, d, groups: order.map(k => ({ n: k, m: by[k].map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: null, ga: null, pen: "", tr: XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || "") ? 1 : 0 })) })), n: F2.length, lo: 0 };
+  }
   const F = L.filter(f => (t === "e" ? [2, 3, 848].includes(f.league.id) && trc(f) : pick(f)) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
   const groups = []; for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 78, 61]) { const g = F.filter(f => f.league.id === lid); if (!g.length) continue;
     groups.push({ n: GBL[lid], m: g.map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: f.goals.home, ga: f.goals.away, pen: f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty.home + "-" + f.score.penalty.away : "", tr: [2, 3, 848].includes(lid) && trc(f) ? 1 : 0 })) }); }
@@ -1652,7 +1673,7 @@ export default {
       }
       return JJ({ error: "Not found" }, 404);
     }
-    { const pm = /^\/pub\/gfx\/(b|r|e)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
+    { const pm = /^\/pub\/gfx\/(b|r|e|l|k)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
     // Hakem istatistikleri (sadece toplu sayılar, okuma): /pub/refs/203.txt → "isim|maç|sarı|kırmızı|penaltı|gol|faul|faulMaç"
     { const rm = /^\/pub\/refs\/(\d{1,5})\.txt$/.exec(u.pathname); if (rm && env.CHAT) { const r = await env.CHAT.get(env.CHAT.idFromName("__refs")).fetch("https://chat/rget"); let a = []; try { a = await r.json(); } catch (e) {} const L = (Array.isArray(a) ? a : []).filter(v => String(v.id) === rm[1]).sort((x, y) => y.s - x.s)[0]; const out = L ? ["L=" + L.n + " S=" + L.s + " T=" + new Date(L.t || 0).toISOString()].concat(Object.entries(L.rows || {}).map(([n, q]) => [n, q.m, q.y, q.r, q.p, q.g, q.f, q.fc].join("|"))) : ["L=none"]; return new Response(out.join("\n"), { headers: { "content-type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=600", "access-control-allow-origin": "*" } }); } }
     // SEO: lig başına puan durumu + takım başına son 5 sonuç / sıradaki 3 maç (statik kulüp sayfaları için, günde 1 kez GitHub Actions okur)
@@ -1666,7 +1687,7 @@ export default {
         for (const k in fx) { fx[k].last = fx[k].last.sort((x, y) => y.t - x.t).slice(0, 5); fx[k].next = fx[k].next.sort((x, y) => x.t - y.t).slice(0, 3); }
         const res = new Response(JSON.stringify({ lid, name: lg.league.name, country: lg.country && lg.country.name, season, rows, fx, at: now }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=21600" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res;
       } catch (e) { return new Response(JSON.stringify({ lid, err: String(e.message || e) }), { status: 502, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } }); } } }
-    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = ["r", "e"].includes(u.searchParams.get("t")) ? u.searchParams.get("t") : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
+    if (u.pathname === "/pub/gfx" || u.pathname.startsWith("/pub/gfx/")) { const t = ["r", "e", "l", "k"].includes(u.searchParams.get("t")) ? u.searchParams.get("t") : "b", d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
       const ck = new Request("https://x.cache/gfx/" + t + "/" + d + "/" + (u.searchParams.get("f") || "j")), hit = await caches.default.match(ck); if (hit) { const h = new Headers(hit.headers); Object.entries(cors).forEach(([k, v]) => h.set(k, v)); return new Response(hit.body, { headers: h }); }
       try { const G = await gfxData(env, t, d), txt = u.searchParams.get("f") === "txt"; const body = txt ? ["N=" + G.n + " LO=" + G.lo + " T=" + G.t + " D=" + G.d].concat(...G.groups.map(g => ["G|" + g.n].concat(g.m.map(m => ["M", m.t, m.h, m.a, m.gh == null ? "-" : m.gh, m.ga == null ? "-" : m.ga, m.pen || "-", m.tr ? 1 : 0].join("|"))))).join("\n") : JSON.stringify(G);
         const res = new Response(body, { headers: { ...cors, "content-type": (txt ? "text/plain" : "application/json") + "; charset=utf-8", "Cache-Control": "public, max-age=300" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res; } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: { ...cors, "content-type": "application/json" } }); } }
