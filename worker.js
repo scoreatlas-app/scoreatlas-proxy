@@ -966,7 +966,7 @@ async function xGoalStep(env) {
     const bigL = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || eu || nlL;
     const txt = (nlL ? "⚽ GOAL | " : "⚽ GOL | ") + sc.name + "\n" + (who ? (nlL ? who.replace(" (k.k.)", " (e.d.)") : who) + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
       + (bigL ? "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" : "") + "\n\n" + [xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
-    if (XLO[f.league.id] && !(await xLoOk(env))) { S[id] = o; ch = true; continue; }
+    if (XLO[f.league.id] && (!who || !(await xLoOk(env)))) { S[id] = o; ch = true; continue; } // lagere liga's: geen goaltweet zonder naam van de maker (oogt leeg)
     try { await xPost(env, txt.slice(0, 280)); sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
