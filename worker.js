@@ -460,6 +460,10 @@ const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 const XLOTOP = /^(Bursaspor|Ankaragüc[uü]|MKE Ankaragüc[uü]|Adana Demirspor|Eski[sş]ehirspor|Kar[sş][iı]yaka|Altay)\b/i;
 const xTRK = f => f.league.id === 203 || (!!XLO[f.league.id] && (XLOTOP.test(f.teams.home.name || "") || XLOTOP.test(f.teams.away.name || ""))) || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
+// Wedstrijdhashtag zoals #FBvTS (thuis v uit)
+const XCODE = [[/^Fenerbah/i, "FB"], [/^Galatasaray/i, "GS"], [/^Be[sş]ikta[sş]/i, "BJK"], [/^Trabzon/i, "TS"], [/Ba[sş]ak[sş]ehir/i, "IBFK"], [/^Samsun/i, "SAM"], [/^G[oö]ztepe/i, "GOZ"], [/^Kas[iı]mpa[sş]a/i, "KAS"], [/^Konya/i, "KON"], [/Rize/i, "RIZ"], [/^Alanya/i, "ALA"], [/^Antalya/i, "ANT"], [/^Kayseri/i, "KAY"], [/^Gaziantep/i, "GFK"], [/^Kocaeli/i, "KOC"], [/^Gen[cç]lerbirli/i, "GB"], [/^Ey[uü]p/i, "EYP"], [/Karag[uü]mr[uü]k/i, "KGM"], [/^Sivas/i, "SVS"], [/^Hatay/i, "HTY"], [/^Bodrum/i, "BOD"], [/^Amed/i, "AMED"], [/^Bursa/i, "BUR"], [/Ankarag[uü]c/i, "ANK"], [/^Adana Demir/i, "ADS"], [/^Eski[sş]ehir/i, "ES"], [/^Kar[sş][iı]yaka/i, "KSK"], [/^Altay/i, "ALT"], [/^Manisa/i, "MAN"], [/^Erzurum/i, "ERZ"], [/^Pendik/i, "PEN"], [/^[UÜ]mraniye/i, "UMR"], [/^Sakarya/i, "SAK"]];
+const xCode = n => { n = String(n || ""); const m = XCODE.find(z => z[0].test(n)); if (m) return m[1]; const w = n.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i").replace(/[^A-Za-z0-9 ]/g, "").trim().split(/\s+/).filter(x => !/^(FC|FK|SK|AS|AC|SC|CF|SSC|1\.|KV)$/i.test(x)); return (w[0] || n).slice(0, 3).toUpperCase(); };
+const xMT = (h, a) => "#" + xCode(h) + "v" + xCode(a);
 const xDay = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10); // Istanbul-datum
 // Doğal dil: aynı tip tweet her seferinde aynı kalıpla çıkmasın (seed = maç id vb.)
 const pk = (A, seed) => A[Math.abs(Math.floor(seed || 0)) % A.length];
@@ -491,7 +495,7 @@ function xFT(f) {
   lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + G[f.teams.home.id].join(", "));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
-  const tags = L[1] + " " + xTag(h) + " " + xTag(a);
+  const tags = xMT(h, a) + " " + L[1] + " " + xTag(h) + " " + xTag(a);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || ""));
   if (big) { // grote wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
     const ln = pk(["📊 Maçın tüm detayları: ", "İstatistikler ve kadrolar 👉 ", "Maç sayfası: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
@@ -509,7 +513,7 @@ function xHT(f, nl) {
   if (G[f.teams.home.id].length || G[f.teams.away.id].length) lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + fix(G[f.teams.home.id].join(", ")));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + fix(G[f.teams.away.id].join(", ")));
-  const tags = [L2[1], xTag(h), xTag(a)].filter(Boolean).join(" ");
+  const tags = [xMT(h, a), L2[1], xTag(h), xTag(a)].filter(Boolean).join(" ");
   const big = nl || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id);
   const ln = big ? "\n\nhttps://scoreatlas.org/?m=" + f.fixture.id + "&k=x" : "";
   return xFit(lines, 270 - tags.length - ln.length - 4) + ln + "\n\n" + tags;
@@ -520,7 +524,8 @@ function xLU(f, lu) {
   const H = lu.find(x => x.team.id === f.teams.home.id), A = lu.find(x => x.team.id === f.teams.away.id);
   const head = pk([f.teams.home.name + " - " + f.teams.away.name + " maçında ilk 11'ler belli oldu 📋 Başlama " + tk + ".", "📋 İlk 11'ler geldi: " + f.teams.home.name + " - " + f.teams.away.name + " (" + tk + ")", f.teams.home.name + " - " + f.teams.away.name + " için kadrolar açıklandı 👀 Maç " + tk + "'de."], f.fixture.id);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id), ln = "\n\nMaçı canlı takip et 👉 https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
-  return [head + "\n\n" + one(H).slice(0, 270 - head.length - 4), one(A).slice(0, big ? 270 - 70 : 270) + (big ? ln : "")];
+  const mt = " " + xMT(f.teams.home.name, f.teams.away.name);
+  return [head + mt + "\n\n" + one(H).slice(0, 270 - head.length - mt.length - 4), one(A).slice(0, big ? 270 - 70 : 270) + (big ? ln : "")];
 }
 // ---- Automatische maçraporen in het haberpaneel (Süper Lig + Turkse topclubs in Europa) ----
 function mrText(f) {
@@ -600,7 +605,7 @@ function xFTsa(f) {
   lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + fix(G[f.teams.home.id].join(", ")));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + fix(G[f.teams.away.id].join(", ")));
-  const tags = ht0 + " " + xTag(h) + " " + xTag(a);
+  const tags = xMT(h, a) + " " + ht0 + " " + xTag(h) + " " + xTag(a);
   return xFit(lines, 270 - tags.length - 4) + "\n\n" + tags;
 }
 async function xNL(env, P, note, sent) {
@@ -941,10 +946,10 @@ async function xGoalStep(env) {
     const EV = f.events || [], RC = EV.filter(e => e.type === "Card" && /Red|Second Yellow/i.test(e.detail || "")), MP = EV.filter(e => e.type === "Goal" && /Missed/i.test(e.detail || ""));
     const pv = S[id], prev = pv == null ? null : typeof pv === "string" ? pv : pv.k;
     if (pv == null) { S[id] = { k: key, r: RC.length, p: MP.length }; ch = true; continue; } // eerste keer: alleen onthouden
-    const o = typeof pv === "string" ? { k: pv, r: RC.length, p: MP.length } : pv, L2a = XLG[f.league.id] || XLO[f.league.id] || (SALG[f.league.id] ? [SALG[f.league.id][1], SALG[f.league.id][2]] : ["", ""]), tg = L2a[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name), sc0 = f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name;
+    const o = typeof pv === "string" ? { k: pv, r: RC.length, p: MP.length } : pv, L2a = XLG[f.league.id] || XLO[f.league.id] || (SALG[f.league.id] ? [SALG[f.league.id][1], SALG[f.league.id][2]] : ["", ""]), tg = xMT(f.teams.home.name, f.teams.away.name) + " " + L2a[1] + " " + xTag(f.teams.home.name) + " " + xTag(f.teams.away.name), sc0 = f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name;
     const mm = e => e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", pn = e => String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "");
-    if (!lo && RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; const tn = (e.team && e.team.name) || ""; try { await xPost(env, ("🟥 " + (nlL ? "RODE KAART" : "KIRMIZI KART") + " | " + tn + "\n" + pn(e) + (/Second/i.test(e.detail || "") ? (nlL ? " (2x geel)" : " (2. sarı)") : "") + " " + mm(e) + "\n" + sc0 + "\n\n" + [xTag(tn), L2a[1]].filter(Boolean).join(" ")).slice(0, 280)); sent++; } catch (x) {} }
-    if (!lo && MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; const tn = (e.team && e.team.name) || ""; try { await xPost(env, ("❌ " + (nlL ? "PENALTY GEMIST" : "PENALTI KAÇTI") + " | " + tn + "\n" + pn(e) + " " + mm(e) + "\n" + sc0 + "\n\n" + [xTag(tn), L2a[1]].filter(Boolean).join(" ")).slice(0, 280)); sent++; } catch (x) {} }
+    if (!lo && RC.length > (o.r || 0) && sent < 5) { const e = RC[RC.length - 1]; const tn = (e.team && e.team.name) || ""; try { await xPost(env, ("🟥 " + (nlL ? "RODE KAART" : "KIRMIZI KART") + " | " + tn + "\n" + pn(e) + (/Second/i.test(e.detail || "") ? (nlL ? " (2x geel)" : " (2. sarı)") : "") + " " + mm(e) + "\n" + sc0 + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(tn), L2a[1]].filter(Boolean).join(" ")).slice(0, 280)); sent++; } catch (x) {} }
+    if (!lo && MP.length > (o.p || 0) && sent < 5) { const e = MP[MP.length - 1]; const tn = (e.team && e.team.name) || ""; try { await xPost(env, ("❌ " + (nlL ? "PENALTY GEMIST" : "PENALTI KAÇTI") + " | " + tn + "\n" + pn(e) + " " + mm(e) + "\n" + sc0 + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(tn), L2a[1]].filter(Boolean).join(" ")).slice(0, 280)); sent++; } catch (x) {} }
     o.r = RC.length; o.p = MP.length;
     if (prev === key) { S[id] = o; ch = true; continue; }
     const [ph, pa] = prev.split("-").map(Number);
@@ -984,7 +989,7 @@ async function xGoalStep(env) {
     // Alleen de feiten, geen commentaar: zoals de ScoreAtlas-melding (club, maker, minuut, stand)
     const bigL = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || eu || nlL;
     const txt = (nlL ? "⚽ GOAL | " : "⚽ GOL | ") + sc.name + "\n" + (who ? (nlL ? who.replace(" (k.k.)", " (e.d.)") : who) + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
-      + (bigL ? "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" : "") + "\n\n" + [xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
+      + (bigL ? "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" : "") + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
     if (XLO[f.league.id] && !(await xLoOk(env))) { S[id] = o; ch = true; continue; } // lagere liga's (alleen de 6 grote clubs komen hier): maker na 15 min nog onbekend → toch tweeten met minuut
     try { await xPost(env, txt.slice(0, 280)); sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
