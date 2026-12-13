@@ -451,7 +451,7 @@ async function xLoFill(env) {
   } catch (e) { XLOT = Date.now() - 402e5; }
 }
 const XLG = { 203: ["Süper Lig", "#SüperLig"], 2: ["Şampiyonlar Ligi", "#ŞampiyonlarLigi"], 3: ["Avrupa Ligi", "#AvrupaLigi"], 848: ["Konferans Ligi", "#KonferansLigi"] };
-const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 39: "🏴 Premier League", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
+const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
 const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLiga"], 135: ["Serie A", "#SerieA"], 78: ["Bundesliga", "#Bundesliga"], 61: ["Ligue 1", "#Ligue1"] }; // alleen voor rustige dagen
 const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 505, 489, 496, 492, 85]); // Europese topclubs: CL-duels tussen twee van deze = canlı goltweets
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
@@ -796,7 +796,7 @@ async function xAuto(env) {
       const Y = await apiJ("/fixtures?date=" + yday + "&timezone=Europe/Istanbul", env), lines = [];
       for (const lg of Object.keys(XSUM)) { const F = Y.filter(f => f.league.id === +lg && /^(FT|AET|PEN)$/.test(f.fixture.status.short)); if (!F.length) continue; lines.push("", XSUM[lg]); F.forEach(f => lines.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name)); }
       if (lines.length) {
-        const head = pk(["🌙 Dün akşamın sonuçları (" + yday.split("-").reverse().join(".") + "):", "Gece oynanan maçlar böyle bitti 👇", "Uyuyanlar için dün geceki sonuçlar 😴"], +yday.slice(8));
+        const head = pk(["⚽ Bugün oynanan maçlar böyle bitti 👇", "🏁 Günün sonuçları (" + yday.split("-").reverse().join(".") + ") 👇"], +yday.slice(8)); // eigenaar: "bugün", niet "gece/dün"
         const parts = []; let cur = head;
         for (const l of lines) { if ((cur + "\n" + l).length > 270) { parts.push(cur); cur = l || "…"; } else cur += "\n" + l; }
         parts.push(cur + "\n\n#ScoreAtlas");
