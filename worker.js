@@ -847,7 +847,7 @@ async function xQuote(env) {
   for (const k of Object.keys(Q.m)) if (now - (Q.m[k].t0 || now) > 864e5) delete Q.m[k];
   for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 3 * 36e5) continue;
     for (const [tid, cn, cre, tag] of XQCL) { if (f.teams.home.id !== tid && f.teams.away.id !== tid) continue;
-      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.done || s.n >= 10) continue; s.n++;
+      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.done || s.n >= 12) continue; s.n++;
       let coach = ""; try { const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid); coach = (u && u.coach && u.coach.name) || ""; } catch (e) {}
       const query = "(" + XQSRC.map(x => "from:" + x).join(" OR ") + ") " + cn + " -is:retweet -is:reply";
       let J = null; try { const at = await xToken(env), P = new URLSearchParams({ query, max_results: "10", "tweet.fields": "created_at,note_tweet", start_time: new Date(end).toISOString() }); if (s.since) { P.set("since_id", s.since); P.delete("start_time"); }
@@ -859,7 +859,7 @@ async function xQuote(env) {
         for (const part of r.q.split(/(?<=[.!?…])\s+(?=[A-ZÇĞİÖŞÜ"“])/).reduce((a, x) => { if (a.length && (a[a.length - 1] + " " + x).length < 260) a[a.length - 1] += " " + x; else a.push(x); return a; }, [])) {
           const k2 = nq(part); if (part.length < 35 || s.qs.some(z => nq(z.q) === k2 || nq(z.q).includes(k2) || k2.includes(nq(z.q)))) continue; s.qs.push({ who: r.who, role: r.role, q: part.trim() }); } }
       if (s.qs.length && !s.f1) s.f1 = now;
-      if (!s.qs.length || (s.qs.length < 4 && now - s.f1 < 30 * 6e4 && s.n < 10)) continue; s.done = 1;
+      if (!s.qs.length || (s.qs.length < 5 && now - s.f1 < 45 * 6e4 && s.n < 12)) continue; s.done = 1;
       const sp = s.qs.slice().sort((a, b) => b.who.length - a.who.length)[0], who = sp.who, role = sp.role, R2 = { "Teknik Direktör": "Teknik Direktörü", "Yardımcı Antrenör": "Yardımcı Antrenörü", "Başkan": "Başkanı" }[role] || role;
       const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "", tags = [xMT(H, A), tag, lg].filter(Boolean).join(" "), link = "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
       const qs = s.qs.slice(0, 5).map(x => x.q.replace(/^["“]|["”]$/g, ""));
