@@ -836,6 +836,7 @@ async function xQuote(env) {
 // Geen tekst van het artikel overnemen (alleen kop + link). Max 1 per minuut, max 20 per dag; eerste run = alleen zaaien. Uit: /x/dha?on=0
 const DHA_U = "https://www.dha.com.tr/haberleri/futbol";
 async function xDha(env) {
+  return; // eigenaar 13 dec 2026: geen DHA-nieuwstweets meer (ook geen citaten)
   if (!env.X_CLIENT_ID) return;
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   if ((await ffKv(env, "xdhaoff")) === 1) return;
