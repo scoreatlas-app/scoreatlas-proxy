@@ -832,6 +832,18 @@ function xqParse(tx, cre, coach) {
   q = q.replace(/\s+/g, " ").replace(/^[-–:\s]+/, "").trim(); if (q.length < 40) return null;
   return { who, role, q };
 }
+// Weekoverzicht / losse grafiektweets: manifest https://scoreatlas.org/img/auto/wk.json = [{ id, txt, imgs: [naam zonder .jpg] }]
+// (geschreven door de gfx-workflow of handmatig); elk id wordt één keer getweet met max. 4 afbeeldingen
+async function xWeek(env) {
+  if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
+  const now = Date.now(), W = (await ffKv(env, "xwk")) || { t: 0, d: {} }; if (now - (W.t || 0) < 5 * 6e4) return; W.t = now;
+  let L = []; try { const r = await fetch("https://scoreatlas.org/img/auto/wk.json?v=" + now); if (r.ok) L = await r.json(); } catch (e) {}
+  for (const x of (Array.isArray(L) ? L : []).slice(-5)) { if (!x || !x.id || W.d[x.id] || !x.txt) continue; const M = [];
+    for (const n of (x.imgs || []).slice(0, 4)) { const m = await xAutoImg(env, n); if (m) M.push(m); }
+    if ((x.imgs || []).length && !M.length) continue; W.d[x.id] = now;
+    try { await xPost(env, x.txt, null, M); } catch (e) { await ffKv(env, "xerr", { t: now, e: "wk " + String(e.message).slice(0, 200) }); } break; }
+  for (const k of Object.keys(W.d)) if (now - W.d[k] > 30 * 864e5) delete W.d[k]; await ffKv(env, "xwk", W);
+}
 async function xQuote(env) {
   if (!env.X_CLIENT_ID || !env.API_KEY) return;
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
@@ -1380,7 +1392,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
