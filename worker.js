@@ -845,9 +845,9 @@ async function xQuote(env) {
   const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10), yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10);
   let L = []; for (const d of [day, yd]) { try { L = L.concat((await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 300)) || []); } catch (e) {} }
   for (const k of Object.keys(Q.m)) if (now - (Q.m[k].t0 || now) > 864e5) delete Q.m[k];
-  for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 3 * 36e5) continue;
+  for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 6 * 36e5) continue;
     for (const [tid, cn, cre, tag] of XQCL) { if (f.teams.home.id !== tid && f.teams.away.id !== tid) continue;
-      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.n >= 12) continue; s.n++;
+      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.n >= 30) continue; s.n++;
       let coach = "", PL = []; try { const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid); coach = (u && u.coach && u.coach.name) || "";
         PL = [...((u && u.startXI) || []), ...((u && u.substitutes) || [])].map(x => x.player && x.player.name).filter(Boolean).map(n => ({ n, sn: n.split(/\s+/).pop().replace(/[^A-Za-zÇĞİÖŞÜçğıöşüéèáíóúñ'’-]/g, "") })).filter(x => x.sn.length > 3); } catch (e) {}
       const query = "(" + XQSRC.map(x => "from:" + x).join(" OR ") + ") " + cn + " -is:retweet -is:reply";
@@ -866,7 +866,7 @@ async function xQuote(env) {
           add("p:" + pl.sn, m[1] ? m[1] + " " + pl.sn : pl.n, "Futbolcu", q); break; } }
       s.pd = s.pd || {}; const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "", tags = [xMT(H, A), tag, lg].filter(Boolean).join(" "), link = "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
       for (const [bk, B] of Object.entries(s.b)) { if (s.pd[bk] || !B.qs.length) continue; const isC = bk === "c", target = 5;
-        if (B.qs.length < target && now - B.f1 < 45 * 6e4 && s.n < 12) continue; if (!isC && Object.keys(s.pd).filter(x => x !== "c").length >= 3) { s.pd[bk] = 1; continue; } s.pd[bk] = 1;
+        if (B.qs.length < target && now - B.f1 < 45 * 6e4 && s.n < 30) continue; if (!isC && Object.keys(s.pd).filter(x => x !== "c").length >= 3) { s.pd[bk] = 1; continue; } s.pd[bk] = 1;
         const R2 = { "Teknik Direktör": "Teknik Direktörü", "Yardımcı Antrenör": "Yardımcı Antrenörü", "Başkan": "Başkanı", "Futbolcu": "oyuncusu" }[B.role] || B.role, ic = isC ? "🎙️" : "🗣️";
         const qs = B.qs.slice(0, 5).map(x => x.replace(/^["“]|["”]$/g, ""));
         const mk = n => ic + " " + sc + " maçının ardından\n\n" + cn + " " + R2 + " " + B.who + " konuştu:\n\n" + qs.slice(0, n).map(q => "▪️ \"" + q + "\"").join("\n\n") + "\n\nMaçın tüm detayları 👇\n" + link + "\n\n" + tags;
@@ -955,7 +955,7 @@ async function xGoalStep(env) {
   await xLoFill(env);
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const tok = await ffKv(env, "xtok"); if (!tok || !tok.rt) return;
-  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-" + Object.keys(XLO).join("-"), env); } catch (e) { return; }
+  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-" + Object.keys(XLO).join("-") + "-140-143-556", env); // 140/143/556: Real Madrid (Arda Güler) in La Liga, Copa del Rey, Supercopa } catch (e) { return; }
   const S = (await ffKv(env, "xg")) || {}, seen = {}; let ch = false, sent = 0;
   // Arda Güler: elk doelpunt van hem (Real Madrid; La Liga, Copa del Rey, Europa) apart tweeten
   if (L.some(f => f.teams.home.id === 541 || f.teams.away.id === 541)) {
@@ -974,7 +974,7 @@ async function xGoalStep(env) {
       const ak = "a" + f.fixture.id; if (A[ak] == null) { A[ak] = AS.length; ach = true; continue; }
       if (AS.length > A[ak] && sent < 5) {
         const e = AS[AS.length - 1], m = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'", ln = XLG[f.league.id] ? XLG[f.league.id][0] : f.league.id === 140 ? "La Liga" : f.league.id === 143 ? "Copa del Rey" : f.league.name;
-        const tx = pk(["Arda Güler'den asist! 🇹🇷", "Pas Arda Güler'den, gol geldi! 🇹🇷"], f.fixture.id + AS.length) + "\n\n" + dk(m) + " golü " + String((e.player && e.player.name) || "").replace(/^[A-Z]\.\s*/, "") + " attı.\n" + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + " · " + ln + "\n\n#ArdaGüler #RealMadrid";
+        const tx = "🅰️ ASİST | Real Madrid\nArda Güler " + m + "\nGol: " + String((e.player && e.player.name) || "") + "\n" + f.teams.home.name + " " + (f.goals.home | 0) + "-" + (f.goals.away | 0) + " " + f.teams.away.name + "\n\n#RealMadrid #ArdaGüler";
         try { await xPost(env, tx.slice(0, 280)); sent++; } catch (x) { await ffKv(env, "xerr", { t: Date.now(), e: "arda-a " + String(x.message).slice(0, 200) }); }
       }
       if (AS.length !== A[ak]) { A[ak] = AS.length; ach = true; }
