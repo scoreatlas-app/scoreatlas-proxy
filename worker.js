@@ -1740,7 +1740,7 @@ export default {
       }
       return JJ({ error: "Not found" }, 404);
     }
-    { const pm = /^\/pub\/gfx\/(b|r|e|l|k|r1|r2|r3)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
+    { const pm = /^\/pub\/gfx\/(b|r|e|l|k|r0|r1|r2|r3)\/(\d{4}-\d{2}-\d{2})\.(txt|json)$/.exec(u.pathname); if (pm) { u.searchParams.set("t", pm[1]); u.searchParams.set("d", pm[2]); u.searchParams.set("f", pm[3] === "txt" ? "txt" : "j"); } }
     // Hakem istatistikleri (sadece toplu sayılar, okuma): /pub/refs/203.txt → "isim|maç|sarı|kırmızı|penaltı|gol|faul|faulMaç"
     { const rm = /^\/pub\/refs\/(\d{1,5})\.txt$/.exec(u.pathname); if (rm && env.CHAT) { const r = await env.CHAT.get(env.CHAT.idFromName("__refs")).fetch("https://chat/rget"); let a = []; try { a = await r.json(); } catch (e) {} const L = (Array.isArray(a) ? a : []).filter(v => String(v.id) === rm[1]).sort((x, y) => y.s - x.s)[0]; const out = L ? ["L=" + L.n + " S=" + L.s + " T=" + new Date(L.t || 0).toISOString()].concat(Object.entries(L.rows || {}).map(([n, q]) => [n, q.m, q.y, q.r, q.p, q.g, q.f, q.fc].join("|"))) : ["L=none"]; return new Response(out.join("\n"), { headers: { "content-type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=600", "access-control-allow-origin": "*" } }); } }
     // SEO: lig başına puan durumu + takım başına son 5 sonuç / sıradaki 3 maç (statik kulüp sayfaları için, günde 1 kez GitHub Actions okur)
