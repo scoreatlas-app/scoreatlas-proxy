@@ -1712,6 +1712,14 @@ export default {
         for (const k in fx) { fx[k].last = fx[k].last.sort((x, y) => y.t - x.t).slice(0, 5); fx[k].next = fx[k].next.sort((x, y) => x.t - y.t).slice(0, 3); }
         const res = new Response(JSON.stringify({ lid, name: lg.league.name, country: lg.country && lg.country.name, season, rows, fx, at: now }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=21600" } }); ctx.waitUntil(caches.default.put(ck, res.clone())); return res;
       } catch (e) { return new Response(JSON.stringify({ lid, err: String(e.message || e) }), { status: 502, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } }); } } }
+    // Tijdelijke diagnose voor persconferenties van clubsites (alleen deze 4 domeinen, alleen lezen)
+    if (u.pathname === "/x/pcdbg") { const t = u.searchParams.get("u") || ""; let host = ""; try { host = new URL(t).hostname; } catch (e) {}
+      if (!/(^|\.)(fenerbahce\.org|galatasaray\.org|bjk\.com\.tr|trabzonspor\.org\.tr)$/.test(host)) return new Response("host", { status: 400 });
+      try { const r = await fetch(t, { headers: { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", "accept-language": "tr-TR,tr;q=0.9" } }); const h = await r.text();
+        const A = [...h.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,400}?)<\/a>/gi)].map(m => [m[1], m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)]).filter(x => x[1].length > 15).slice(0, 80);
+        const og = (h.match(/<meta[^>]+property=["']og:(title|description)["'][^>]*>/gi) || []).slice(0, 4), q = (h.replace(/<[^>]+>/g, " ").match(/[“"][^“”"]{25,300}[”"]/g) || []).slice(0, 6);
+        return new Response(JSON.stringify({ st: r.status, len: h.length, final: r.url, og, q, a: A, head: u.searchParams.get("raw") ? h.slice(0, 3000) : undefined }, null, 1), { headers: { "content-type": "application/json; charset=utf-8" } });
+      } catch (e) { return new Response("err " + e.message, { status: 502 }); } }
     // SEO-wedstrijdpagina's: afgelopen Turkse competitiewedstrijden van één dag, met goals, kaarten en opstellingen
     if (u.pathname === "/pub/mx") { const d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : null; if (!d) return new Response("{}", { status: 400, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
       const ck = new Request("https://x.cache/mx/v1/" + d), hit = u.searchParams.get("fresh") ? null : await caches.default.match(ck); if (hit) return new Response(hit.body, { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=1800" } });
