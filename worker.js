@@ -838,7 +838,7 @@ async function xQuote(env) {
   const now = Date.now(); let Q = (await ffKv(env, "xq2")) || { m: {}, p: [], t: 0 }; let ch = false;
   // 1) klaarstaande citaten plaatsen: met kaart zodra die er is, na 45 min zonder kaart
   for (const p of Q.p) { if (p.ok) continue; const im = await xAutoImg(env, "q-" + p.id); if (!im && now - p.t < 45 * 6e4) continue;
-    try { await xPost(env, p.txt, null, im ? [im] : null); p.ok = 1; } catch (e) { p.ok = -1; await ffKv(env, "xerr", { t: now, e: "q2 " + String(e.message).slice(0, 200) }); } ch = true; }
+    try { await xPost(env, p.txt, null, im ? [im] : null); p.ok = 1; } catch (e) { try { if (!p.txs) throw e; await xPost(env, p.txs, null, im ? [im] : null); p.ok = 1; } catch (e2) { p.ok = -1; await ffKv(env, "xerr", { t: now, e: "q2 " + String(e2.message).slice(0, 200) }); } } ch = true; }
   Q.p = Q.p.filter(x => now - x.t < 2 * 864e5);
   if (now - (Q.t || 0) < 9 * 6e4) { if (ch) await ffKv(env, "xq2", Q); return; } Q.t = now; ch = true;
   // 2) afgelopen wedstrijden van de grote vier (10 min tot 3 uur na het eindsignaal)
@@ -853,11 +853,19 @@ async function xQuote(env) {
       let J = null; try { const at = await xToken(env), P = new URLSearchParams({ query, max_results: "10", "tweet.fields": "created_at,note_tweet", start_time: new Date(end).toISOString() }); if (s.since) { P.set("since_id", s.since); P.delete("start_time"); }
         const r = await fetch("https://api.x.com/2/tweets/search/recent?" + P, { headers: { authorization: "Bearer " + at } }); J = await r.json().catch(() => ({})); if (!r.ok) { await ffKv(env, "xerr", { t: now, e: "q2 search " + r.status + " " + JSON.stringify(J).slice(0, 160) }); continue; } } catch (e) { continue; }
       if (J.meta && J.meta.newest_id) s.since = J.meta.newest_id;
-      let best = null; for (const tw of J.data || []) { const r = xqParse((tw.note_tweet && tw.note_tweet.text) || tw.text, cre, coach); if (r && (!best || r.q.length > best.q.length)) best = r; }
-      if (!best) continue; s.done = 1;
-      const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "";
-      const txt = "🎙️ " + sc + " maçının ardından\n\n" + cn + " " + best.role + " " + best.who + ":\n\n\"" + best.q + "\"\n\nMaçın tüm detayları 👇\nhttps://scoreatlas.org/?m=" + f.fixture.id + "&k=x\n\n" + [xMT(H, A), tag, lg].filter(Boolean).join(" ");
-      Q.p.push({ id: k, t: now, txt, img: { club: cn, who: best.who, role: best.role, match: sc, q: best.q.length > 300 ? best.q.slice(0, 297).replace(/\s+\S*$/, "") + "…" : best.q } }); } }
+      // meerdere citaten verzamelen (verschillende tweets/kanalen), daarna één tweet met alle citaten
+      s.qs = s.qs || []; const nq = t => t.toLocaleLowerCase("tr").replace(/[^a-zçğıöşü0-9]/g, "").slice(0, 40);
+      for (const tw of J.data || []) { const r = xqParse((tw.note_tweet && tw.note_tweet.text) || tw.text, cre, coach); if (!r) continue;
+        for (const part of r.q.split(/(?<=[.!?…])\s+(?=[A-ZÇĞİÖŞÜ"“])/).reduce((a, x) => { if (a.length && (a[a.length - 1] + " " + x).length < 260) a[a.length - 1] += " " + x; else a.push(x); return a; }, [])) {
+          const k2 = nq(part); if (part.length < 35 || s.qs.some(z => nq(z.q) === k2 || nq(z.q).includes(k2) || k2.includes(nq(z.q)))) continue; s.qs.push({ who: r.who, role: r.role, q: part.trim() }); } }
+      if (s.qs.length && !s.f1) s.f1 = now;
+      if (!s.qs.length || (s.qs.length < 4 && now - s.f1 < 30 * 6e4 && s.n < 10)) continue; s.done = 1;
+      const sp = s.qs.slice().sort((a, b) => b.who.length - a.who.length)[0], who = sp.who, role = sp.role, R2 = { "Teknik Direktör": "Teknik Direktörü", "Yardımcı Antrenör": "Yardımcı Antrenörü", "Başkan": "Başkanı" }[role] || role;
+      const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "", tags = [xMT(H, A), tag, lg].filter(Boolean).join(" "), link = "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
+      const qs = s.qs.slice(0, 5).map(x => x.q.replace(/^["“]|["”]$/g, ""));
+      const mk = n => "🎙️ " + sc + " maçının ardından\n\n" + cn + " " + R2 + " " + who + " konuştu:\n\n" + qs.slice(0, n).map(q => "▪️ \"" + q + "\"").join("\n\n") + "\n\nMaçın tüm detayları 👇\n" + link + "\n\n" + tags;
+      const short = (() => { let n = 1, t = mk(1); while (n < qs.length && mk(n + 1).length <= 280) t = mk(++n); return t.length <= 280 ? t : "🎙️ " + sc + "\n\n" + who + ": \"" + qs[0].slice(0, 150).replace(/\s+\S*$/, "") + "…\"\n\n" + link + "\n\n" + tags; })();
+      Q.p.push({ id: k, t: now, txt: mk(qs.length), txs: short, img: { club: cn, who, role, match: sc, q: qs[0].length > 300 ? qs[0].slice(0, 297).replace(/\s+\S*$/, "") + "…" : qs[0] } }); } }
   await ffKv(env, "xq2", Q);
 }
 // ---- DHA son dakika futbol: dha.com.tr/haberleri/futbol, yeni haber = alleen kop + "Kaynak: DHA" (geen link) (eigenaar 9 dec 2026: elk voetbalnieuws)
