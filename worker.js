@@ -865,10 +865,10 @@ async function xQuote(env) {
           let q = qs.sort((x, y) => y.length - x.length)[0]; if (!q) { const c = new RegExp(pl.sn + "\\s*:\\s*([\\s\\S]{40,500})").exec(clean); q = c && c[1]; } if (!q) continue;
           add("p:" + pl.sn, m[1] ? m[1] + " " + pl.sn : pl.n, "Futbolcu", q); break; } }
       s.pd = s.pd || {}; const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "", tags = [xMT(H, A), tag, lg].filter(Boolean).join(" "), link = "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
-      for (const [bk, B] of Object.entries(s.b)) { if (s.pd[bk] || !B.qs.length) continue; const isC = bk === "c", target = isC ? 5 : 3;
+      for (const [bk, B] of Object.entries(s.b)) { if (s.pd[bk] || !B.qs.length) continue; const isC = bk === "c", target = 5;
         if (B.qs.length < target && now - B.f1 < 45 * 6e4 && s.n < 12) continue; if (!isC && Object.keys(s.pd).filter(x => x !== "c").length >= 3) { s.pd[bk] = 1; continue; } s.pd[bk] = 1;
         const R2 = { "Teknik Direktör": "Teknik Direktörü", "Yardımcı Antrenör": "Yardımcı Antrenörü", "Başkan": "Başkanı", "Futbolcu": "oyuncusu" }[B.role] || B.role, ic = isC ? "🎙️" : "🗣️";
-        const qs = B.qs.slice(0, isC ? 5 : 3).map(x => x.replace(/^["“]|["”]$/g, ""));
+        const qs = B.qs.slice(0, 5).map(x => x.replace(/^["“]|["”]$/g, ""));
         const mk = n => ic + " " + sc + " maçının ardından\n\n" + cn + " " + R2 + " " + B.who + " konuştu:\n\n" + qs.slice(0, n).map(q => "▪️ \"" + q + "\"").join("\n\n") + "\n\nMaçın tüm detayları 👇\n" + link + "\n\n" + tags;
         const short = (() => { let n = 1, t = mk(1); while (n < qs.length && mk(n + 1).length <= 280) t = mk(++n); return t.length <= 280 ? t : ic + " " + sc + "\n\n" + B.who + ": \"" + qs[0].slice(0, 150).replace(/\s+\S*$/, "") + "…\"\n\n" + link + "\n\n" + tags; })();
         Q.p.push({ id: k + (isC ? "" : "-" + bk.slice(2).toLowerCase().replace(/[^a-z0-9]/g, "")), t: now, txt: mk(qs.length), txs: short, img: { club: cn, who: B.who, role: B.role, match: sc, q: qs[0].length > 300 ? qs[0].slice(0, 297).replace(/\s+\S*$/, "") + "…" : qs[0] } }); } } }
