@@ -1756,6 +1756,20 @@ export default {
       } catch (e) { return new Response(JSON.stringify({ lid, err: String(e.message || e) }), { status: 502, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } }); } } }
     if (u.pathname === "/pub/pst") { const fid = +(u.searchParams.get("f") || 0); if (!fid) return new Response("[]", { status: 400 }); try { const X = await capi(env, "/fixtures/players?fixture=" + fid, 600);
         return new Response(JSON.stringify((X || []).map(t => ({ team: t.team && t.team.name, p: (t.players || []).map(x => ({ n: x.player && x.player.name, s: (x.statistics || [])[0] || {} })) }))), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" } }); } catch (e) { return new Response("[]", { status: 502 }); } }
+    // Actuele seizoenscijfers van een speler, opgeteld uit de wedstrijden zelf (de seizoensstatistiek van de API loopt achter)
+    if (u.pathname === "/pagg") { const pid = +(u.searchParams.get("p") || 0), y = +(u.searchParams.get("s") || 0); const H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "no-store" };
+      if (!pid || !y) return new Response("{}", { status: 400, headers: H });
+      try { const key = "pagg:" + pid + ":" + y; let C = (await ffKv(env, key)) || { d: {}, R: {}, t: 0 };
+        const ps = (await capi(env, "/players?id=" + pid + "&season=" + y, 3600)) || [], teams = [...new Set(((ps[0] || {}).statistics || []).map(z => z.team && z.team.id).filter(Boolean))];
+        let todo = []; for (const tid of teams) { const F = (await capi(env, "/fixtures?team=" + tid + "&season=" + y, 1800)) || []; for (const f of F) if (/^(FT|AET|PEN)$/.test(f.fixture.status.short) && !C.d[f.fixture.id]) todo.push([f, tid]); }
+        todo.sort((a, b) => a[0].fixture.timestamp - b[0].fixture.timestamp); const batch = todo.slice(0, 10);
+        for (const [f, tid] of batch) { let X = null; try { X = await capi(env, "/fixtures/players?fixture=" + f.fixture.id, 2592000); } catch (e) { continue; } C.d[f.fixture.id] = 1;
+          const T = (X || []).find(t => t.team && t.team.id === tid); const me = T && (T.players || []).find(x => x.player && x.player.id === pid); const st = me && (me.statistics || [])[0]; if (!st || !(st.games && st.games.minutes > 0)) continue;
+          const k = tid + "|" + f.league.name, o = C.R[k] = C.R[k] || { tid, t: (T.team || {}).name || "", l: f.league.name, ty: /Cup|Copa|Coupe|Pokal|Coppa|Kupa|Beker|Super/i.test(f.league.name) || /Champions|Europa|Conference/i.test(f.league.name) ? "Cup" : "League", a: 0, s: 0, g: 0, as: 0, y: 0, r: 0 };
+          o.a++; if (!st.games.substitute) o.s++; o.g += (st.goals && st.goals.total) || 0; o.as += (st.goals && st.goals.assists) || 0; o.y += (st.cards && st.cards.yellow) || 0; o.r += (st.cards && st.cards.red) || 0; }
+        C.t = Date.now(); await ffKv(env, key, C);
+        return new Response(JSON.stringify({ done: todo.length <= batch.length, left: Math.max(0, todo.length - batch.length), R: Object.values(C.R) }), { headers: H });
+      } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: H }); } }
     if (u.pathname === "/pub/q") { const Q = (await ffKv(env, "xq2")) || { p: [] }; return new Response(JSON.stringify((Q.p || []).filter(x => !x.ok && Date.now() - x.t < 45 * 6e4).map(x => ({ id: x.id, img: x.img }))), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "no-store" } }); }
     // SEO-wedstrijdpagina's: afgelopen Turkse competitiewedstrijden van één dag, met goals, kaarten en opstellingen
     if (u.pathname === "/pub/mx") { const d = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : null; if (!d) return new Response("{}", { status: 400, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
