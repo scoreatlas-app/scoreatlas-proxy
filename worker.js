@@ -955,7 +955,7 @@ async function xGoalStep(env) {
   await xLoFill(env);
   const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const tok = await ffKv(env, "xtok"); if (!tok || !tok.rt) return;
-  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-" + Object.keys(XLO).join("-") + "-140-143-556", env); // 140/143/556: Real Madrid (Arda Güler) in La Liga, Copa del Rey, Supercopa } catch (e) { return; }
+  let L; try { L = await apiJ("/fixtures?live=" + Object.keys(XLG).join("-") + "-" + Object.keys(XLO).join("-") + "-140-143-556", env); /* 140/143/556: Real Madrid (Arda Güler) */ } catch (e) { return; }
   const S = (await ffKv(env, "xg")) || {}, seen = {}; let ch = false, sent = 0;
   // Arda Güler: elk doelpunt van hem (Real Madrid; La Liga, Copa del Rey, Europa) apart tweeten
   if (L.some(f => f.teams.home.id === 541 || f.teams.away.id === 541)) {
