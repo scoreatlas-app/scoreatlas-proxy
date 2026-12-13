@@ -457,7 +457,7 @@ const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 50
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 // Alle Turkse clubs: Süper Lig, 1./2./3. Lig + Europese wedstrijden van Turkse clubs (gebruiker: iedereen trekken)
 // 2./3. Lig: alleen deze 6 grote clubs live (gebruiker)
-const XLOTOP = /^(Bursaspor|Ankaragüc[uü]|MKE Ankaragüc[uü]|Adana Demirspor|Eski[sş]ehirspor|Kar[sş][iı]yaka|Altay)\b/i;
+const XLOTOP = /^(Bursaspor|Ankaragüc[uü]|MKE Ankaragüc[uü]|Adana Demirspor|Eski[sş]ehirspor|Kar[sş][iı]yaka|Altay|Sakaryaspor)\b/i;
 const xTRK = f => f.league.id === 203 || (!!XLO[f.league.id] && (XLOTOP.test(f.teams.home.name || "") || XLOTOP.test(f.teams.away.name || ""))) || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 // Wedstrijdhashtag zoals #FBvTS (thuis v uit)
