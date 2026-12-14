@@ -497,7 +497,7 @@ function xFT(f) {
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
   const tags = xMT(h, a) + " " + L[1] + " " + xTag(h) + " " + xTag(a);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || ""));
-  if (big) { // grote wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
+  if (big || true) { // elke wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
     const ln = pk(["📊 Maçın tüm detayları: ", "İstatistikler ve kadrolar 👉 ", "Maç sayfası: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
     const body2 = xFit(lines, 270 - tags.length - 40);
     return body2 + "\n\n" + ln + "\n" + tags;
@@ -515,7 +515,7 @@ function xHT(f, nl) {
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + fix(G[f.teams.away.id].join(", ")));
   const tags = [xMT(h, a), L2[1], xTag(h), xTag(a)].filter(Boolean).join(" ");
   const big = nl || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id);
-  const ln = big ? "\n\nhttps://scoreatlas.org/?m=" + f.fixture.id + "&k=x" : "";
+  const ln = "\n\nhttps://scoreatlas.org/?m=" + f.fixture.id + "&k=x"; // altijd: link naar de wedstrijdpagina
   return xFit(lines, 270 - tags.length - ln.length - 4) + ln + "\n\n" + tags;
 }
 function xLU(f, lu) {
@@ -525,7 +525,7 @@ function xLU(f, lu) {
   const head = pk([f.teams.home.name + " - " + f.teams.away.name + " maçında ilk 11'ler belli oldu 📋 Başlama " + tk + ".", "📋 İlk 11'ler geldi: " + f.teams.home.name + " - " + f.teams.away.name + " (" + tk + ")", f.teams.home.name + " - " + f.teams.away.name + " için kadrolar açıklandı 👀 Maç " + tk + "'de."], f.fixture.id);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id), ln = "\n\nMaçı canlı takip et 👉 https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
   const mt = " " + xMT(f.teams.home.name, f.teams.away.name);
-  return [head + mt + "\n\n" + one(H).slice(0, 270 - head.length - mt.length - 4), one(A).slice(0, big ? 270 - 70 : 270) + (big ? ln : "")];
+  return [head + mt + "\n\n" + one(H).slice(0, 270 - head.length - mt.length - 4), one(A).slice(0, 270 - 70) + ln];
 }
 // ---- Automatische maçraporen in het haberpaneel (Süper Lig + Turkse topclubs in Europa) ----
 function mrText(f) {
@@ -1050,7 +1050,7 @@ async function xGoalStep(env) {
     // Alleen de feiten, geen commentaar: zoals de ScoreAtlas-melding (club, maker, minuut, stand)
     const bigL = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || eu || nlL;
     const txt = (nlL ? "⚽ GOAL | " : "⚽ GOL | ") + sc.name + "\n" + (who ? (nlL ? who.replace(" (k.k.)", " (e.d.)") : who) + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
-      + (bigL ? "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" : "") + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
+      + "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
     if (XLO[f.league.id] && !(await xLoOk(env))) { S[id] = o; ch = true; continue; } // lagere liga's (alleen de 6 grote clubs komen hier): maker na 15 min nog onbekend → toch tweeten met minuut
     try { await xPost(env, txt.slice(0, 280)); sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
