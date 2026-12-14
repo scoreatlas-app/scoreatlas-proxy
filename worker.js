@@ -834,6 +834,12 @@ function xqParse(tx, cre, coach) {
 }
 // Weekoverzicht / losse grafiektweets: manifest https://scoreatlas.org/img/auto/wk.json = [{ id, txt, imgs: [naam zonder .jpg] }]
 // (geschreven door de gfx-workflow of handmatig); elk id wordt één keer getweet met max. 4 afbeeldingen
+const TBP = ["/teams?id=", "/players/squads?team=", "/teams/seasons?team=", "/leagues?team="];
+async function tbBuild(env, tid) { const p = {}; await Promise.all(TBP.map(async k => { try { p[k + tid] = await apiJ(k + tid, env); } catch (e) {} }));
+  const v = { p }; if (Object.keys(p).length >= 2) await ffKv(env, "tb:" + tid, { t: Date.now(), v }); return v; }
+// populaire teams vooraf klaarzetten (1 per minuut, alleen als verouderd)
+const TBWARM = [611, 645, 549, 998, 564, 541, 529, 530, 50, 33, 40, 42, 49, 47, 157, 165, 85, 496, 505, 489, 492, 194, 211, 212];
+async function tbWarm(env) { const i = Math.floor(Date.now() / 6e4) % TBWARM.length, tid = TBWARM[i]; const C = await ffKv(env, "tb:" + tid); if (C && Date.now() - C.t < 10 * 36e5) return; await tbBuild(env, tid); }
 async function xWeek(env) {
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), W = (await ffKv(env, "xwk")) || { t: 0, d: {} }; if (now - (W.t || 0) < 5 * 6e4) return; W.t = now;
@@ -1392,7 +1398,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -1770,6 +1776,12 @@ export default {
         return new Response(JSON.stringify((X || []).map(t => ({ team: t.team && t.team.name, p: (t.players || []).map(x => ({ n: x.player && x.player.name, s: (x.statistics || [])[0] || {} })) }))), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" } }); } catch (e) { return new Response("[]", { status: 502 }); } }
     // Actuele seizoenscijfers van een speler, opgeteld uit de wedstrijden zelf (de seizoensstatistiek van de API loopt achter)
     // Spelersloopbaan in één keer (alle seizoenen + profiel + clubs), wereldwijd bewaard in de DO: speler opent direct
+    // Teampagina-bundel: team, selectie, seizoenen, competities in één antwoord (globaal bewaard) -> tabbladen openen direct
+    if (u.pathname === "/tb") { const tid = +(u.searchParams.get("t") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" }; if (!tid) return new Response("{}", { status: 400, headers: H });
+      try { const C = await ffKv(env, "tb:" + tid), now = Date.now();
+        if (C && C.v && now - C.t < 12 * 36e5) return new Response(JSON.stringify(C.v), { headers: H });
+        if (C && C.v && now - C.t < 14 * 864e5) { ctx.waitUntil(tbBuild(env, tid).catch(() => {})); return new Response(JSON.stringify(C.v), { headers: H }); }
+        return new Response(JSON.stringify(await tbBuild(env, tid)), { headers: H }); } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: H }); } }
     if (u.pathname === "/pcar") { const pid = +(u.searchParams.get("p") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" }; if (!pid) return new Response("{}", { status: 400, headers: H });
       const key = "pcar:" + pid, C = await ffKv(env, key), now = Date.now();
       const build = async () => { const ys = ((await apiJ("/players/seasons?player=" + pid, env)) || []).map(Number).filter(Boolean).sort((a, b) => b - a).slice(0, 18); const seas = {}; let prof = null;
