@@ -867,7 +867,7 @@ async function xPoll(env) {
   for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short) || S.d[f.fixture.id]) continue; if (!BIG.has(f.teams.home.id) && !BIG.has(f.teams.away.id)) continue;
     const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 25 * 6e4 || now > end + 5 * 36e5) continue;
     let P = []; try { P = (await capi(env, "/fixtures/players?fixture=" + f.fixture.id, 600)) || []; } catch (e) { continue; }
-    const R = []; P.forEach(T => (T.players || []).forEach(x => { const g = ((x.statistics || [])[0] || {}).games || {}; const gl = (((x.statistics || [])[0] || {}).goals || {}); if (+g.rating && ((g.minutes || 0) >= 30 || (gl.total || 0) > 0 || (gl.assists || 0) > 0)) R.push({ n: String(x.player.name || ""), r: +g.rating + (gl.total || 0) * 0.01 }); })); // doelpuntenmakers altijd mee, ook als invaller
+    const R = []; P.forEach(T => (T.players || []).forEach(x => { const g = ((x.statistics || [])[0] || {}).games || {}; const gl = (((x.statistics || [])[0] || {}).goals || {}); if (+g.rating && ((g.minutes || 0) >= 10 || (gl.total || 0) > 0 || (gl.assists || 0) > 0)) R.push({ n: String(x.player.name || ""), r: +g.rating + (gl.total || 0) * 0.01 }); })); // ook invallers (vanaf 10 min, doelpuntenmakers altijd): beste spelers van de hele selectie
     if (R.length < 8) continue; S.d[f.fixture.id] = now;
     const opts = R.sort((a, b) => b.r - a.r).slice(0, 4).map(x => { let n = x.n.length > 25 ? x.n.replace(/^(\S)\S*\s+/, "$1. ") : x.n; return n.slice(0, 25); });
     const H = f.teams.home.name, A = f.teams.away.name, lg = (XLG[f.league.id] || [])[1] || "";
