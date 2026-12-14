@@ -1769,6 +1769,16 @@ export default {
     if (u.pathname === "/pub/pst") { const fid = +(u.searchParams.get("f") || 0); if (!fid) return new Response("[]", { status: 400 }); try { const X = await capi(env, "/fixtures/players?fixture=" + fid, 600);
         return new Response(JSON.stringify((X || []).map(t => ({ team: t.team && t.team.name, p: (t.players || []).map(x => ({ n: x.player && x.player.name, s: (x.statistics || [])[0] || {} })) }))), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*" } }); } catch (e) { return new Response("[]", { status: 502 }); } }
     // Actuele seizoenscijfers van een speler, opgeteld uit de wedstrijden zelf (de seizoensstatistiek van de API loopt achter)
+    // Spelersloopbaan in één keer (alle seizoenen + profiel + clubs), wereldwijd bewaard in de DO: speler opent direct
+    if (u.pathname === "/pcar") { const pid = +(u.searchParams.get("p") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" }; if (!pid) return new Response("{}", { status: 400, headers: H });
+      const key = "pcar:" + pid, C = await ffKv(env, key), now = Date.now();
+      const build = async () => { const ys = ((await apiJ("/players/seasons?player=" + pid, env)) || []).map(Number).filter(Boolean).sort((a, b) => b - a).slice(0, 18); const seas = {}; let prof = null;
+        for (let i = 0; i < ys.length; i += 6) await Promise.all(ys.slice(i, i + 6).map(async y => { try { const r = await apiJ("/players?id=" + pid + "&season=" + y, env); seas[y] = ((r[0] || {}).statistics) || []; if (!prof && r[0] && r[0].player) prof = r[0].player; } catch (e) {} }));
+        let pf = null, tm = []; try { const pr = await apiJ("/players/profiles?player=" + pid, env); pf = (pr[0] || {}).player || null; } catch (e) {} try { tm = await apiJ("/players/teams?player=" + pid, env); } catch (e) {}
+        const v = { ys, seas, prof: Object.assign({}, prof || {}, pf || {}), teams: tm || [] }; if (Object.keys(seas).length) await ffKv(env, key, { t: Date.now(), v }); return v; };
+      try { if (C && C.v && now - C.t < 12 * 36e5) return new Response(JSON.stringify(C.v), { headers: H });
+        if (C && C.v && now - C.t < 14 * 864e5) { ctx.waitUntil(build().catch(() => {})); return new Response(JSON.stringify(C.v), { headers: H }); }
+        return new Response(JSON.stringify(await build()), { headers: H }); } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: H }); } }
     if (u.pathname === "/pagg") { const pid = +(u.searchParams.get("p") || 0), y = +(u.searchParams.get("s") || 0); const H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "no-store" };
       if (!pid || !y) return new Response("{}", { status: 400, headers: H });
       try { const key = "pagg:" + pid + ":" + y; let C = (await ffKv(env, key)) || { d: {}, R: {}, t: 0 };
