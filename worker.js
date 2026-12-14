@@ -714,7 +714,7 @@ async function xAuto(env) {
         if (ms.length || hasLo) {
           const lines = []; let lastL = null;
           const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
-          for (const lid of [203, 206, 2, 3, 848, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
+          for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
           const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
           if (!ms.length) lines.push("", "Bugün alt liglerde maçlar var 👇");
           const dg = dl.getUTCDate() + " " + AY[dl.getUTCMonth()], head = pk(["Günaydın! ☀️ Bugün sahada neler var, " + dg + ":", "📅 Bugünün maç programı (" + dg + "):", dg + " · Bugün izlenecek maçlar 👇", "Bugün kimler sahada? ⚽ " + dg + " programı:"], dl.getUTCDate()), tags = "";
@@ -1325,7 +1325,7 @@ async function gfxData(env, t, d) {
     return { t, d, groups: order.map(k => ({ n: k, m: by[k].map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: RS ? f.goals.home : null, ga: RS ? f.goals.away : null, pen: RS && f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty.home + "-" + f.score.penalty.away : "", tr: t !== "r0" && (XLOFAN.test(f.teams.home.name || "") || XLOFAN.test(f.teams.away.name || "")) ? 1 : 0 })) })), n: F2.length, lo: RS ? L.filter(f => ids.includes(f.league.id) && !/^(FT|AET|PEN|PST|CANC|ABD|AWD|WO)$/.test(f.fixture.status.short)).length : 0 };
   }
   const F = L.filter(f => (t === "e" ? [2, 3, 848].includes(f.league.id) && trc(f) : pick(f)) && (t === "r" ? done(f) : f.fixture.status.short === "NS")).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
-  const groups = []; for (const lid of [203, 206, 2, 3, 848, 140, 135, 78, 61]) { const g = F.filter(f => f.league.id === lid); if (!g.length) continue;
+  const groups = []; for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 78, 61]) { const g = F.filter(f => f.league.id === lid); if (!g.length) continue;
     groups.push({ n: GBL[lid], m: g.map(f => ({ t: tk(f), h: f.teams.home.name, a: f.teams.away.name, gh: f.goals.home, ga: f.goals.away, pen: f.score && f.score.penalty && f.score.penalty.home != null ? f.score.penalty.home + "-" + f.score.penalty.away : "", tr: [2, 3, 848].includes(lid) && trc(f) ? 1 : 0 })) }); }
   const lo = L.filter(f => XLO[f.league.id] && (t === "r" ? done(f) : f.fixture.status.short === "NS")).length;
   return { t, d, groups, n: F.length, lo };
