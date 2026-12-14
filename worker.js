@@ -838,6 +838,10 @@ function xqParse(tx, cre, coach) {
 }
 // Weekoverzicht / losse grafiektweets: manifest https://scoreatlas.org/img/auto/wk.json = [{ id, txt, imgs: [naam zonder .jpg] }]
 // (geschreven door de gfx-workflow of handmatig); elk id wordt één keer getweet met max. 4 afbeeldingen
+// Eigen bezoeken van de eigenaar niet meetellen: adres (gehasht) van wie het paneel gebruikt, 3 dagen geldig
+async function meH(ip) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("sa-me:" + ip)); return [...new Uint8Array(d)].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join(""); }
+async function meMark(env, ip) { if (!ip) return; const h = await meH(ip), M = (await ffKv(env, "meip")) || {}, now = Date.now(); if (M[h] && now - M[h] < 36e5) return; for (const k in M) if (now - M[k] > 3 * 864e5) delete M[k]; M[h] = now; await ffKv(env, "meip", M); }
+async function meIs(env, ip) { if (!ip) return false; const M = (await ffKv(env, "meip")) || {}, t = M[await meH(ip)]; return !!t && Date.now() - t < 3 * 864e5; }
 const TBP = ["/teams?id=", "/players/squads?team=", "/teams/seasons?team=", "/leagues?team="];
 async function tbBuild(env, tid) { const p = {}; await Promise.all(TBP.map(async k => { try { p[k + tid] = await apiJ(k + tid, env); } catch (e) {} }));
   const v = { p }; if (Object.keys(p).length >= 2) await ffKv(env, "tb:" + tid, { t: Date.now(), v }); return v; }
@@ -1679,6 +1683,7 @@ export default {
       let b = {}; try { b = JSON.parse((await req.text()).slice(0, 200)); } catch (e) {}
       const k = String(b.s || "");
       if (!/^(x|ig|fb|tt|yt|wa|tg|rd|li|google|search|push|app|direct|other)$/.test(k)) return new Response("{}", { headers: H });
+      if (await meIs(env, req.headers.get("cf-connecting-ip") || "").catch(() => false)) return new Response('{"ok":1,"me":1}', { headers: H });
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-add?s=" + k));
       return new Response('{"ok":1}', { headers: H });
     }
@@ -1754,6 +1759,7 @@ export default {
         await ns.fetch("https://chat/nw-bad?ip=" + encodeURIComponent(ip), { method: "POST" });
         return new Response('{"error":"Şifre yanlış"}', { status: 403, headers: JH });
       }
+      ctx.waitUntil(meMark(env, ip).catch(() => {})); // eigenaar: dit adres niet meetellen bij bezoekers
       const t = await req.text(); if (t.length > 3000000) return new Response('{"error":"Görsel çok büyük"}', { status: 413, headers: JH });
       let b = {}; try { b = JSON.parse(t || "{}"); } catch (e) {}
       if (b.a !== "img" && t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
@@ -2372,7 +2378,7 @@ input,textarea,select{width:100%;box-sizing:border-box;border:1.5px solid #d6e2d
 <label>Omslagfoto (optioneel)</label><input type="file" id="imf" accept="image/*"><div id="imp" style="display:none;margin-top:8px;position:relative"><img id="imv" style="width:100%;border-radius:12px;display:block"><button class="d" id="imx" type="button" style="position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px">✕ Verwijderen</button></div>
 <button class="p" id="pub">🚀 Publiceren</button><button class="g" id="cancel" style="width:100%;margin-top:8px;display:none">Annuleren</button></div>
 <div class="c"><b style="font-size:18px">Gepubliceerde berichten</b><div id="list"><p class="n">Laden…</p></div></div></div>
-<div id="tsrc" style="display:none"><div class="c"><b style="font-size:18px">Waar komen bezoekers vandaan?</b><p class="n">Geteld bij het eerste bezoek (dezelfde persoon 1 keer per dag). Gebruik je ?k=x / ?k=ig / ?k=fb in je links, dan worden bezoekers uit apps ook goed geteld.</p><div class="sd"><button class="on" data-sd="1">Vandaag</button><button data-sd="7">7 dagen</button><button data-sd="30">30 dagen</button></div><p class="n" id="srt"></p><div id="srl"><p class="n">Laden…</p></div></div></div>
+<div id="tsrc" style="display:none"><div class="c"><b style="font-size:18px">Waar komen bezoekers vandaan?</b><p class="n">Geteld bij het eerste bezoek (dezelfde persoon 1 keer per dag). Gebruik je ?k=x / ?k=ig / ?k=fb in je links, dan worden bezoekers uit apps ook goed geteld.</p><div class="sd"><button class="on" data-sd="1">Vandaag</button><button data-sd="7">7 dagen</button><button data-sd="30">30 dagen</button></div><p class="n" id="srt"></p><p class="n">Je eigen bezoeken tellen niet mee: het adres waarmee je dit paneel opent wordt 3 dagen overgeslagen. Op je telefoon of computer zeker uitsluiten? Open één keer <a href="https://scoreatlas.org/?me=1" target="_blank" style="color:#16a24a;font-weight:700">scoreatlas.org/?me=1</a> in die browser.</p><div id="srl"><p class="n">Laden…</p></div></div></div>
 <div id="tnws" style="display:none"><div class="c"><b style="font-size:18px">Wie leest de berichten?</b><p class="n">Alleen aantallen worden bewaard (geen naam, IP of persoonlijke gegevens). Dezelfde persoon telt 1 keer per dag. <b>Gezien</b> = bericht minstens 2 sec in beeld. <b>Gelezen</b> = op "lees verder" getikt of bericht minstens 10 sec in beeld.</p><div class="sd" id="nwsd"><button class="on" data-nd="1">Vandaag</button><button data-nd="7">7 dagen</button><button data-nd="30">30 dagen</button></div><div id="nwsl"><p class="n">Laden…</p></div></div></div>
 <div id="tfb" style="display:none"><div class="c"><b style="font-size:18px">Reacties van bezoekers</b><p class="n" id="fbs"></p><div id="fbl"><p class="n">Laden…</p></div></div></div>
 </main></div><div id="msg"></div>
