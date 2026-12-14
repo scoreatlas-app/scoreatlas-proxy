@@ -485,6 +485,9 @@ function xGoals(f) {
   for (const g of all) R[g.og && flip ? (g.t === hid ? aid : hid) : g.t].push(g.s);
   return R;
 }
+// officiële X-accounts van de grote lagere-ligaclubs (gecontroleerd, blauw vinkje): genoemd in de eindstandtweet zodat de club/fans het zien
+const XAT = [[/^Eski[sş]ehir/i, "@Eskisehirspor"], [/^Kar[sş][iı]yaka/i, "@KarsiyakaSK"], [/^Altay/i, "@AltaySporKulubu"], [/^Sakarya/i, "@Sakaryaspor"], [/Ankarag[uü]c[uü]/i, "@Ankaragucu"]];
+const xAt = (...n) => { const r = []; n.forEach(x => { const z = XAT.find(q => q[0].test(x || "")); if (z && !r.includes(z[1])) r.push(z[1]); }); return r.length ? " " + r.join(" ") : ""; };
 function xFT(f) {
   const L = XLG[f.league.id] || XLO[f.league.id] || QLG[f.league.id] || [f.league.name, "#" + String(f.league.name || "").replace(/\W/g, "")], h = f.teams.home.name, a = f.teams.away.name, G = xGoals(f), ht = f.score && f.score.halftime;
   const pen = f.score && f.score.penalty && f.score.penalty.home != null ? " (pen. " + f.score.penalty.home + "-" + f.score.penalty.away + ")" : "";
@@ -495,7 +498,7 @@ function xFT(f) {
   lines.push("");
   if (G[f.teams.home.id].length) lines.push("⚽ " + h + ": " + G[f.teams.home.id].join(", "));
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + G[f.teams.away.id].join(", "));
-  const tags = xMT(h, a) + " " + L[1] + " " + xTag(h) + " " + xTag(a);
+  const tags = xMT(h, a) + " " + L[1] + " " + xTag(h) + " " + xTag(a) + xAt(h, a);
   const big = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || /^Amed/i.test(t.name || ""));
   if (big || true) { // elke wedstrijd: link naar de wedstrijdpagina (X telt een link als 23 tekens)
     const ln = pk(["📊 Maçın tüm detayları: ", "İstatistikler ve kadrolar 👉 ", "Maç sayfası: "], sd) + "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
