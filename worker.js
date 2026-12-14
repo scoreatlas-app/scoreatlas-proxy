@@ -381,7 +381,11 @@ async function xSched(env) {
 const XLOCAP = 100;
 async function xLoOk(env) { const d = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10), c = (await ffKv(env, "xlocnt")) || {}; return c.d !== d || (c.n || 0) < XLOCAP; }
 async function xLoInc(env) { const d = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10), c = (await ffKv(env, "xlocnt")) || {}; await ffKv(env, "xlocnt", c.d === d ? { d, n: (c.n || 0) + 1 } : { d, n: 1 }); }
+// Zuinig met X-tegoed: maximaal XMAXP berichten en XMAXR zoekopdrachten per dag (Turkse tijd)
+const XMAXP = 60, XMAXR = 40;
+async function xBudget(env, kind, max) { const d = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10), k = "xb:" + kind + ":" + d, n = ((await ffKv(env, k)) || {}).n || 0; if (n >= max) return false; await ffKv(env, k, { n: n + 1 }); return true; }
 async function xPost(env, text, reply, media) {
+  if (!(await xBudget(env, "p", XMAXP))) throw new Error("dagbudget X-berichten bereikt");
   const at = await xToken(env), body = { text: String(text).slice(0, 4000) }; if (reply) body.reply = { in_reply_to_tweet_id: String(reply) }; if (media && media.length) body.media = { media_ids: media.map(String) };
   const r = await fetch("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: "Bearer " + at, "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("post " + r.status + " " + JSON.stringify(j).slice(0, 200)); return j.data || j;
@@ -864,6 +868,7 @@ async function xPoll(env) {
     const opts = R.sort((a, b) => b.r - a.r).slice(0, 4).map(x => { let n = x.n.length > 25 ? x.n.replace(/^(\S)\S*\s+/, "$1. ") : x.n; return n.slice(0, 25); });
     const H = f.teams.home.name, A = f.teams.away.name, lg = (XLG[f.league.id] || [])[1] || "";
     const txt = "🗳️ Maçın adamı kim?\n\n" + H + " " + f.goals.home + "-" + f.goals.away + " " + A + "\n\n" + [xMT(H, A), lg].filter(Boolean).join(" ");
+    if (!(await xBudget(env, "p", XMAXP))) break;
     try { const at = await xToken(env); const r = await fetch("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: "Bearer " + at, "content-type": "application/json" }, body: JSON.stringify({ text: txt, poll: { options: opts, duration_minutes: 1440 } }) });
       if (!r.ok) await ffKv(env, "xerr", { t: now, e: "poll " + r.status + " " + (await r.text()).slice(0, 160) }); } catch (e) { await ffKv(env, "xerr", { t: now, e: "poll " + String(e.message).slice(0, 160) }); }
     break; }
@@ -887,14 +892,14 @@ async function xQuote(env) {
   for (const p of Q.p) { if (p.ok) continue; const im = await xAutoImg(env, "q-" + p.id); if (!im && now - p.t < 45 * 6e4) continue;
     try { await xPost(env, p.txt, null, im ? [im] : null); p.ok = 1; } catch (e) { try { if (!p.txs) throw e; await xPost(env, p.txs, null, im ? [im] : null); p.ok = 1; } catch (e2) { p.ok = -1; await ffKv(env, "xerr", { t: now, e: "q2 " + String(e2.message).slice(0, 200) }); } } ch = true; }
   Q.p = Q.p.filter(x => now - x.t < 2 * 864e5);
-  if (now - (Q.t || 0) < 9 * 6e4) { if (ch) await ffKv(env, "xq2", Q); return; } Q.t = now; ch = true;
+  if (now - (Q.t || 0) < 15 * 6e4) { if (ch) await ffKv(env, "xq2", Q); return; } Q.t = now; ch = true;
   // 2) afgelopen wedstrijden van de grote vier (10 min tot 3 uur na het eindsignaal)
   const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10), yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10);
   let L = []; for (const d of [day, yd]) { try { L = L.concat((await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 300)) || []); } catch (e) {} }
   for (const k of Object.keys(Q.m)) if (now - (Q.m[k].t0 || now) > 864e5) delete Q.m[k];
-  for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 6 * 36e5) continue;
+  for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 4 * 36e5) continue;
     for (const [tid, cn, cre, tag] of XQCL) { if (f.teams.home.id !== tid && f.teams.away.id !== tid) continue;
-      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.n >= 30) continue; s.n++;
+      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.n >= 12) continue; if (!(await xBudget(env, "r", XMAXR))) continue; s.n++;
       let coach = "", PL = []; try { const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid); coach = (u && u.coach && u.coach.name) || "";
         PL = [...((u && u.startXI) || []), ...((u && u.substitutes) || [])].map(x => x.player && x.player.name).filter(Boolean).map(n => ({ n, sn: n.split(/\s+/).pop().replace(/[^A-Za-zÇĞİÖŞÜçğıöşüéèáíóúñ'’-]/g, "") })).filter(x => x.sn.length > 3); } catch (e) {}
       const query = "(" + XQSRC.map(x => "from:" + x).join(" OR ") + ") " + cn + " -is:retweet -is:reply";
@@ -913,7 +918,7 @@ async function xQuote(env) {
           add("p:" + pl.sn, m[1] ? m[1] + " " + pl.sn : pl.n, "Futbolcu", q); break; } }
       s.pd = s.pd || {}; const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "", tags = [xMT(H, A), tag, lg].filter(Boolean).join(" "), link = "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
       for (const [bk, B] of Object.entries(s.b)) { if (s.pd[bk] || !B.qs.length) continue; const isC = bk === "c", target = 5;
-        if (B.qs.length < target && now - B.f1 < 45 * 6e4 && s.n < 30) continue; if (!isC && Object.keys(s.pd).filter(x => x !== "c").length >= 3) { s.pd[bk] = 1; continue; } s.pd[bk] = 1;
+        if (B.qs.length < target && now - B.f1 < 45 * 6e4 && s.n < 12) continue; if (!isC && Object.keys(s.pd).filter(x => x !== "c").length >= 3) { s.pd[bk] = 1; continue; } s.pd[bk] = 1;
         const R2 = { "Teknik Direktör": "Teknik Direktörü", "Yardımcı Antrenör": "Yardımcı Antrenörü", "Başkan": "Başkanı", "Futbolcu": "oyuncusu" }[B.role] || B.role, ic = isC ? "🎙️" : "🗣️";
         const qs = B.qs.slice(0, 5).map(x => x.replace(/^["“]|["”]$/g, ""));
         const mk = n => ic + " " + sc + " maçının ardından\n\n" + cn + " " + R2 + " " + B.who + " konuştu:\n\n" + qs.slice(0, n).map(q => "▪️ \"" + q + "\"").join("\n\n") + "\n\nMaçın tüm detayları 👇\n" + link + "\n\n" + tags;
@@ -1818,8 +1823,6 @@ export default {
         const tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5), ds = tk.toISOString(); d = (f.league.name || "") + (ns ? " · " + ds.slice(8, 10) + "." + ds.slice(5, 7) + " " + ds.slice(11, 16) + " TSİ" : "") + (gl.length ? " · ⚽ " + gl.join(", ") : "") + " · ScoreAtlas'ta canlı takip et"; } } catch (er) {}
       const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${e(t)} · ScoreAtlas</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="og:type" content="website"><meta property="og:site_name" content="ScoreAtlas"><meta property="og:title" content="${e(t)}"><meta property="og:description" content="${e(d)}"><meta property="og:url" content="${e(go)}"><meta property="og:image" content="https://scoreatlas.org/og-v3.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="description" content="${e(d)}"><link rel="canonical" href="${e(go)}"><meta http-equiv="refresh" content="0;url=${e(go)}"></head><body style="font-family:system-ui;background:#eef6f1;color:#0b2e1a;text-align:center;padding:40px"><p><b>${e(t)}</b></p><p><a href="${e(go)}">ScoreAtlas'ta aç ›</a></p><script>location.replace(${JSON.stringify(go)})</script></body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=" + ttl } }); } }
-    // X-accounts controleren (alleen bestaan/naam), voor de lijst met clubaccounts
-    if (u.pathname === "/pub/xu") { const n = (u.searchParams.get("n") || "").replace(/[^A-Za-z0-9_,]/g, "").slice(0, 400); try { const at = await xToken(env), r = await fetch("https://api.x.com/2/users/by?usernames=" + n + "&user.fields=verified,verified_type,public_metrics,description", { headers: { authorization: "Bearer " + at } }); return new Response(await r.text(), { headers: { "content-type": "application/json" } }); } catch (er) { return new Response(JSON.stringify({ err: String(er.message) }), { status: 500 }); } }
     if (u.pathname === "/tb") { const tid = +(u.searchParams.get("t") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" }; if (!tid) return new Response("{}", { status: 400, headers: H });
       try { const C = await ffKv(env, "tb:" + tid), now = Date.now();
         if (C && C.v && now - C.t < 12 * 36e5) return new Response(JSON.stringify(C.v), { headers: H });
