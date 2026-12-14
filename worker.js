@@ -859,11 +859,15 @@ async function xPoll(env) {
   for (const k of Object.keys(S.d)) if (now - S.d[k] > 4 * 864e5) delete S.d[k];
   const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10), yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10); let L = [];
   for (const d of [day, yd]) { try { L = L.concat((await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 300)) || []); } catch (e) {} }
+  // eenmalig: peiling Gaziantep-Beşiktaş opnieuw (Oh, 2 goals als invaller, ontbrak)
+  if (S.redo !== 1584498 && S.d[1584498]) { S.redo = 1584498; try { const at = await xToken(env), h = { authorization: "Bearer " + at };
+      const me = await (await fetch("https://api.x.com/2/users/me", { headers: h })).json(), T = await (await fetch("https://api.x.com/2/users/" + me.data.id + "/tweets?max_results=5", { headers: h })).json();
+      const old = (T.data || []).find(t => /Maçın adamı kim/.test(t.text) && /Gaziantep/.test(t.text)); if (old) { await fetch("https://api.x.com/2/tweets/" + old.id, { method: "DELETE", headers: h }); delete S.d[1584498]; S.t = 0; } } catch (e) {} }
   const BIG = new Set(XQCL.map(x => x[0]));
   for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short) || S.d[f.fixture.id]) continue; if (!BIG.has(f.teams.home.id) && !BIG.has(f.teams.away.id)) continue;
     const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 25 * 6e4 || now > end + 5 * 36e5) continue;
     let P = []; try { P = (await capi(env, "/fixtures/players?fixture=" + f.fixture.id, 600)) || []; } catch (e) { continue; }
-    const R = []; P.forEach(T => (T.players || []).forEach(x => { const g = ((x.statistics || [])[0] || {}).games || {}; if (+g.rating && (g.minutes || 0) >= 30) R.push({ n: String(x.player.name || ""), r: +g.rating }); }));
+    const R = []; P.forEach(T => (T.players || []).forEach(x => { const g = ((x.statistics || [])[0] || {}).games || {}; const gl = (((x.statistics || [])[0] || {}).goals || {}); if (+g.rating && ((g.minutes || 0) >= 30 || (gl.total || 0) > 0 || (gl.assists || 0) > 0)) R.push({ n: String(x.player.name || ""), r: +g.rating + (gl.total || 0) * 0.01 }); })); // doelpuntenmakers altijd mee, ook als invaller
     if (R.length < 8) continue; S.d[f.fixture.id] = now;
     const opts = R.sort((a, b) => b.r - a.r).slice(0, 4).map(x => { let n = x.n.length > 25 ? x.n.replace(/^(\S)\S*\s+/, "$1. ") : x.n; return n.slice(0, 25); });
     const H = f.teams.home.name, A = f.teams.away.name, lg = (XLG[f.league.id] || [])[1] || "";
