@@ -491,7 +491,7 @@ function xGoals(f) {
   return R;
 }
 // officiële X-accounts van de grote lagere-ligaclubs (gecontroleerd, blauw vinkje): genoemd in de eindstandtweet zodat de club/fans het zien
-const XAT = [[/^Eski[sş]ehir/i, "@Eskisehirspor"], [/^Kar[sş][iı]yaka/i, "@KarsiyakaSK"], [/^Altay/i, "@AltaySporKulubu"], [/^Sakarya/i, "@Sakaryaspor"], [/Ankarag[uü]c[uü]/i, "@Ankaragucu"], [/^Bursaspor/i, "@BursasporSk"], [/^Amed/i, "@amedskofficial"], [/^Gen[cç]lerbirli[gğ]i/i, "@kirmizikara"], [/^Elaz[iı][gğ]spor/i, "@elazigspororgtr"],
+const XAT = [[/^Eski[sş]ehir/i, "@Eskisehirspor"], [/^Kar[sş][iı]yaka/i, "@KarsiyakaSK"], [/^Altay/i, "@AltaySporKulubu"], [/^Sakarya/i, "@Sakaryaspor"], [/Ankarag[uü]c[uü]/i, "@Ankaragucu"], [/^Bursaspor/i, "@BursasporSk"], [/Erzincanspor/i, "@erzincansporklb"], [/^Amed/i, "@amedskofficial"], [/^Gen[cç]lerbirli[gğ]i/i, "@kirmizikara"], [/^Elaz[iı][gğ]spor/i, "@elazigspororgtr"],
   [/^Fenerbah/i, "@Fenerbahce"], [/^Galatasaray/i, "@GalatasaraySK"], [/^Be[sş]ikta[sş]/i, "@Besiktas"], [/^Trabzonspor/i, "@Trabzonspor"], [/^Samsunspor/i, "@Samsunspor"], [/^G[oö]ztepe/i, "@Goztepe"], [/^Kas[iı]mpa[sş]a/i, "@kasimpasa"], [/^Kocaelispor/i, "@Kocaelispor"], [/Ba[sş]ak[sş]ehir/i, "@ibfk2014"], [/(^|\s)Rizespor/i, "@CRizesporAS"], [/Alanyaspor/i, "@Alanyaspor"], [/^Antalyaspor/i, "@Antalyaspor"], [/Konyaspor/i, "@konyaspor"], [/^Gaziantep/i, "@GaziantepFK"], [/^[CÇ]orum/i, "@corumfk"], [/Erzurumspor/i, "@Erzurumspor"], [/^Ey[uü]pspor/i, "@eyupsporkulubu"]];
 const xAt = (...n) => { const r = []; n.forEach(x => { const z = XAT.find(q => q[0].test(x || "")); if (z && !r.includes(z[1])) r.push(z[1]); }); return r.length ? " " + r.join(" ") : ""; };
 function xFT(f) {
