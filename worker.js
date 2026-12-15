@@ -905,7 +905,9 @@ async function xWeek(env) {
   for (const x of (Array.isArray(L) ? L : []).slice(-5)) { if (!x || !x.id || W.d[x.id] || !x.txt) continue; const M = [];
     for (const n of (x.imgs || []).slice(0, 4)) { const m = await xAutoImg(env, n); if (m) M.push(m); }
     if ((x.imgs || []).length && !M.length) continue; W.d[x.id] = now;
-    try { await xPost(env, x.txt, null, M); } catch (e) { await ffKv(env, "xerr", { t: now, e: "wk " + String(e.message).slice(0, 200) }); } break; }
+    // geen vragen aan volgers (eigenaar wil dat niet): regels die op een vraag eindigen weghalen
+    const tx = String(x.txt).split("\n").filter(l => !/\?\s*(👇\S*)?\s*$/u.test(l.trim()) || /["”»]\s*$/.test(l.trim())).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    try { await xPost(env, tx, null, M); } catch (e) { await ffKv(env, "xerr", { t: now, e: "wk " + String(e.message).slice(0, 200) }); } break; }
   for (const k of Object.keys(W.d)) if (now - W.d[k] > 30 * 864e5) delete W.d[k]; await ffKv(env, "xwk", W);
 }
 async function xQuote(env) {
