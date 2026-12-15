@@ -277,9 +277,12 @@ async function capi(env, path, ttl) {
   return r;
 }
 // Huidige trainer volgens de opstelling van de laatste gespeelde wedstrijd (betrouwbaarder dan /coachs, dat loopt soms achter)
+// Trainerwissels die de databron nog niet kent (handmatig): club -> datum, vertrokken trainers, (interim)trainer
+const CDEP = { 209: { d: "2026-12-15", out: [3102, 28817], cur: 10342 } }; // Feyenoord: Van Bronckhorst weg, Hulshoff interim
 async function luCoach(env, tid) {
   try {
     const L = await capi(env, "/fixtures?team=" + tid + "&last=1", 10800); const f = L[0]; if (!f || !f.fixture) return 0;
+    { const X = CDEP[tid]; if (X && (f.fixture.timestamp || 0) * 1000 < Date.parse(X.d)) { LUT[tid] = Date.parse(X.d); return X.cur; } }
     const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid);
     if (u && u.coach && u.coach.id) { LUT[tid] = (f.fixture.timestamp || 0) * 1000; return u.coach.id; } return 0;
   } catch (e) { return 0; }
@@ -288,6 +291,7 @@ const LUT = {};
 // /coachs loopt soms achter: staat de huidige club nog niet open in de loopbaan, dan voegen we die toe (vanaf einde vorige club)
 function coFix(c, tid) {
   if (!c || !c.career || c.career.some(k => k.team && k.team.id === tid && !k.end)) return c;
+  { const X = CDEP[tid]; if (X && X.cur === c.id) return { ...c, career: [{ team: { id: tid }, start: X.d, end: null }, ...c.career.map(k => k.end ? k : { ...k, end: X.d })] }; }
   const ts = c.career.flatMap(k => [k.start ? Date.parse(k.start) : 0, k.end ? Date.parse(k.end) : 0]).filter(x => x > 0), st = ts.length ? Math.max(...ts) + 864e5 : (LUT[tid] || Date.now()) - 864e5 * 30;
   const d = new Date(st).toISOString().slice(0, 10); // andere "open" clubs sluiten op die datum
   return { ...c, career: [{ team: { id: tid }, start: d, end: null }, ...c.career.map(k => k.end ? k : { ...k, end: d })] };
@@ -1935,6 +1939,7 @@ export default {
         const cid = +im[1]; let cs = (await capi(env, path, 86400)) || []; const st = await ffKv(env, "cmap"), cur = st && st.CM && st.CM[cid];
         if (cur && cur.id && Date.now() / 1000 - (cur.t || 0) < 60 * 86400 && cs[0]) { const c = coFix(cs[0], cur.id), s0 = ((c.career || []).find(k => k.team && k.team.id === cur.id && !k.end) || {}).start || new Date().toISOString().slice(0, 10);
           c.career = (c.career || []).map(k => k.team && k.team.id === cur.id && !k.end ? { ...k, team: { ...k.team, name: k.team.name || cur.name, logo: k.team.logo || "https://media.api-sports.io/football/teams/" + cur.id + ".png" } } : !k.end ? { ...k, end: s0 } : k); cs = [c, ...cs.slice(1)]; }
+        for (const [t, X] of Object.entries(CDEP)) if (X.out.includes(cid) && cs[0]) cs[0] = { ...cs[0], team: cs[0].team && cs[0].team.id === +t ? null : cs[0].team, career: (cs[0].career || []).map(k => k.team && k.team.id === +t && !k.end ? { ...k, end: X.d } : k) };
         return new Response(JSON.stringify({ get: "coachs", parameters: { id: String(cid) }, errors: [], results: cs.length, paging: { current: 1, total: 1 }, response: cs }), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=3600" } });
       } catch (e) {} } }
     if (path === "/fixtures?live=all" && env.LIVE) {
