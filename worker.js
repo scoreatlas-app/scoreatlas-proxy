@@ -455,14 +455,15 @@ async function xLoFill(env) {
   } catch (e) { XLOT = Date.now() - 402e5; }
 }
 const XLG = { 203: ["Süper Lig", "#SüperLig"], 2: ["Şampiyonlar Ligi", "#ŞampiyonlarLigi"], 3: ["Avrupa Ligi", "#AvrupaLigi"], 848: ["Konferans Ligi", "#KonferansLigi"] };
-const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1" };
+const XSUM = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 140: "🇪🇸 La Liga", 135: "🇮🇹 Serie A", 78: "🇩🇪 Bundesliga", 61: "🇫🇷 Ligue 1", 39: "🏴 Premier League" };
 const QLG = { 39: ["Premier League", "#PremierLeague"], 140: ["La Liga", "#LaLiga"], 135: ["Serie A", "#SerieA"], 78: ["Bundesliga", "#Bundesliga"], 61: ["Ligue 1", "#Ligue1"] }; // alleen voor rustige dagen
 const XGIANT = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 157, 165, 168, 505, 489, 496, 492, 85]); // Europese topclubs: CL-duels tussen twee van deze = canlı goltweets
 const XBIG = new Set([645, 611, 549, 998]); // GS, FB, BJK, TS
 // Alle Turkse clubs: Süper Lig, 1./2./3. Lig + Europese wedstrijden van Turkse clubs (gebruiker: iedereen trekken)
 // 2./3. Lig: alleen deze 6 grote clubs live (gebruiker)
 const XLOTOP = /^(Bursaspor|Ankaragüc[uü]|MKE Ankaragüc[uü]|Adana Demirspor|Eski[sş]ehirspor|Kar[sş][iı]yaka|Altay|Sakaryaspor|Elaz[iı][gğ]spor)\b/i;
-const xTRK = f => f.league.id === 203 || (!!XLO[f.league.id] && (XLOTOP.test(f.teams.home.name || "") || XLOTOP.test(f.teams.away.name || ""))) || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
+const XHULL = /^Hull City/i; // Hull City (Turkse eigenaar): elke wedstrijd live tweeten (gebruiker)
+const xTRK = f => f.league.id === 203 || [f.teams.home, f.teams.away].some(t => XHULL.test(t.name || "")) || (!!XLO[f.league.id] && (XLOTOP.test(f.teams.home.name || "") || XLOTOP.test(f.teams.away.name || ""))) || (!!XLG[f.league.id] && [f.teams.home, f.teams.away].some(t => XBIG.has(t.id) || GTRN.test(t.name || "")));
 const xTag = n => "#" + String(n || "").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9]/g, "").slice(0, 20);
 // Wedstrijdhashtag zoals #FBvTS (thuis v uit)
 const XCODE = [[/^Fenerbah/i, "FB"], [/^Galatasaray/i, "GS"], [/^Be[sş]ikta[sş]/i, "BJK"], [/^Trabzon/i, "TS"], [/Ba[sş]ak[sş]ehir/i, "IBFK"], [/^Samsun/i, "SAM"], [/^G[oö]ztepe/i, "GOZ"], [/^Kas[iı]mpa[sş]a/i, "KAS"], [/^Konya/i, "KON"], [/Rize/i, "RIZ"], [/^Alanya/i, "ALA"], [/^Antalya/i, "ANT"], [/^Kayseri/i, "KAY"], [/^Gaziantep/i, "GFK"], [/^Kocaeli/i, "KOC"], [/^Gen[cç]lerbirli/i, "GB"], [/^Ey[uü]p/i, "EYP"], [/Karag[uü]mr[uü]k/i, "KGM"], [/^Sivas/i, "SVS"], [/^Hatay/i, "HTY"], [/^Bodrum/i, "BOD"], [/^Amed/i, "AMED"], [/^Bursa/i, "BUR"], [/Ankarag[uü]c/i, "ANK"], [/^Adana Demir/i, "ADS"], [/^Eski[sş]ehir/i, "ES"], [/^Kar[sş][iı]yaka/i, "KSK"], [/^Altay/i, "ALT"], [/^Manisa/i, "MAN"], [/^Erzurum/i, "ERZ"], [/^Pendik/i, "PEN"], [/^[UÜ]mraniye/i, "UMR"], [/^Sakarya/i, "SAK"], [/^Elaz[iı][gğ]/i, "ELZ"]];
@@ -802,7 +803,7 @@ async function xAuto(env) {
     const ist = new Date(now + 3 * 36e5), hh = ist.getUTCHours(), yday = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10);
     if (((hh === 1 && ist.getUTCMinutes() >= 30) || (hh >= 2 && hh < 6)) && !P["sum" + yday] && sent < 2) {
       const Y = await apiJ("/fixtures?date=" + yday + "&timezone=Europe/Istanbul", env), lines = [];
-      for (const lg of Object.keys(XSUM)) { const F = Y.filter(f => f.league.id === +lg && /^(FT|AET|PEN)$/.test(f.fixture.status.short)); if (!F.length) continue; lines.push("", XSUM[lg]); F.forEach(f => lines.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name)); }
+      for (const lg of Object.keys(XSUM)) { const F = Y.filter(f => f.league.id === +lg && /^(FT|AET|PEN)$/.test(f.fixture.status.short) && (+lg !== 39 || [f.teams.home, f.teams.away].some(t => XHULL.test(t.name || "")))); if (!F.length) continue; lines.push("", XSUM[lg]); F.forEach(f => lines.push(f.teams.home.name + " " + f.goals.home + "-" + f.goals.away + " " + f.teams.away.name)); }
       if (lines.length) {
         const head = pk(["⚽ Bugün oynanan maçlar böyle bitti 👇", "🏁 Günün sonuçları (" + yday.split("-").reverse().join(".") + ") 👇"], +yday.slice(8)); // eigenaar: "bugün", niet "gece/dün"
         const parts = []; let cur = head;
