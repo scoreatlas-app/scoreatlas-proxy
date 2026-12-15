@@ -1712,7 +1712,7 @@ export default {
       let b = {}; try { b = JSON.parse((await req.text()).slice(0, 200)); } catch (e) {}
       const k = String(b.s || "");
       if (!/^(x|ig|fb|tt|yt|wa|tg|rd|li|google|search|push|app|direct|other)$/.test(k)) return new Response("{}", { headers: H });
-      if (await meIs(env, req.headers.get("cf-connecting-ip") || "").catch(() => false)) return new Response('{"ok":1,"me":1}', { headers: H });
+      // eigenaar telt niet mee via ?me=1 op zijn eigen toestel (site); niet meer op internetadres: dat wordt op mobiel met anderen gedeeld
       ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-add?s=" + k));
       return new Response('{"ok":1}', { headers: H });
     }
@@ -1788,7 +1788,6 @@ export default {
         await ns.fetch("https://chat/nw-bad?ip=" + encodeURIComponent(ip), { method: "POST" });
         return new Response('{"error":"Şifre yanlış"}', { status: 403, headers: JH });
       }
-      ctx.waitUntil(meMark(env, ip).catch(() => {})); // eigenaar: dit adres niet meetellen bij bezoekers
       const t = await req.text(); if (t.length > 3000000) return new Response('{"error":"Görsel çok büyük"}', { status: 413, headers: JH });
       let b = {}; try { b = JSON.parse(t || "{}"); } catch (e) {}
       if (b.a !== "img" && t.length > 20000) return new Response('{"error":"Te groot"}', { status: 413, headers: JH });
