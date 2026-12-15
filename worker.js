@@ -854,6 +854,25 @@ async function tbBuild(env, tid) { const p = {}; await Promise.all(TBP.map(async
 const TBWARM = [611, 645, 549, 998, 564, 541, 529, 530, 50, 33, 40, 42, 49, 47, 157, 165, 85, 496, 505, 489, 492, 194, 211, 212];
 async function tbWarm(env) { const i = Math.floor(Date.now() / 6e4) % TBWARM.length, tid = TBWARM[i]; const C = await ffKv(env, "tb:" + tid); if (C && Date.now() - C.t < 10 * 36e5) return; await tbBuild(env, tid); }
 // Peiling "Maçın adamı kim?" na wedstrijden van FB/GS/BJK/TS: 4 best beoordeelde spelers, 24 uur open
+// Hakem tweet: zodra de scheidsrechter van een wedstrijd van FB/GS/BJK/TS bekend is (API), één tweet (elk uur gecontroleerd)
+const XREFTR = { Portugal: "Portekiz", Spain: "İspanya", Germany: "Almanya", England: "İngiltere", Italy: "İtalya", France: "Fransa", Netherlands: "Hollanda", Poland: "Polonya", Romania: "Romanya", Slovenia: "Slovenya", Croatia: "Hırvatistan", Serbia: "Sırbistan", Sweden: "İsveç", Norway: "Norveç", Denmark: "Danimarka", Scotland: "İskoçya", Belgium: "Belçika", Switzerland: "İsviçre", Austria: "Avusturya", Greece: "Yunanistan", Israel: "İsrail", Ukraine: "Ukrayna", Hungary: "Macaristan", "Czech Republic": "Çekya", Slovakia: "Slovakya", Lithuania: "Litvanya", Georgia: "Gürcistan", Cyprus: "Kıbrıs", Turkey: "Türkiye", "Türkiye": "Türkiye", Estonia: "Estonya", Finland: "Finlandiya", Bulgaria: "Bulgaristan", Russia: "Rusya", Ireland: "İrlanda", Wales: "Galler", Kazakhstan: "Kazakistan" };
+const XLGN = { 203: "Trendyol Süper Lig", 2: "UEFA Şampiyonlar Ligi", 3: "UEFA Avrupa Ligi", 848: "UEFA Konferans Ligi", 206: "Türkiye Kupası" };
+async function xRef(env) {
+  if (!env.X_CLIENT_ID || !env.API_KEY) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
+  const now = Date.now(), S = (await ffKv(env, "xref")) || { t: 0, d: {} }; if (now - (S.t || 0) < 55 * 6e4) return; S.t = now;
+  for (const k of Object.keys(S.d)) if (now - S.d[k] > 10 * 864e5) delete S.d[k];
+  if (!S.seed) { S.seed = 1; S.d[1636398] = now; } // Kızılyıldız-Trabzonspor (Godinho): handmatig getweet
+  const seen = new Set(), days = ["tr", "", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"], wd = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+  for (const tid of [611, 645, 549, 998]) { let F = []; try { F = (await apiJ("/fixtures?team=" + tid + "&next=2", env)) || []; } catch (e) { continue; }
+    for (const f of F) { const id = f.fixture.id; if (seen.has(id) || S.d[id]) continue; seen.add(id); const r = String(f.fixture.referee || "").trim(); if (!r) continue;
+      if ((f.fixture.timestamp * 1000) - now > 6 * 864e5 || (f.fixture.timestamp * 1000) < now) continue;
+      const [nm, ct] = r.split(/\s*,\s*/), ulke = XREFTR[ct] || ct || ""; const H = f.teams.home.name, A = f.teams.away.name, tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5);
+      const ds = tk.getUTCDate() + " " + days[tk.getUTCMonth() + 1] + " " + wd[tk.getUTCDay()] + ", " + tk.toISOString().slice(11, 16);
+      const clubs = [f.teams.home, f.teams.away].filter(t => XBIG.has(t.id)).map(t => xTag(t.name)).join(" ");
+      const txt = "👨‍⚖️ Maçın hakemi belli oldu\n\n" + H + " - " + A + "\n🗓 " + ds + "\n🏆 " + (XLGN[f.league.id] || f.league.name) + "\n\nHakem: " + nm + (ulke ? " (" + ulke + ")" : "") + "\n\n" + [xMT(H, A), clubs].filter(Boolean).join(" ");
+      S.d[id] = now; try { await xPost(env, txt.slice(0, 280)); } catch (e) { await ffKv(env, "xerr", { t: now, e: "ref " + String(e.message).slice(0, 160) }); } break; } }
+  await ffKv(env, "xref", S);
+}
 async function xPoll(env) {
   if (!env.X_CLIENT_ID || !env.API_KEY) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(); const S = (await ffKv(env, "xpoll")) || { t: 0, d: {} }; if (now - (S.t || 0) < 8 * 6e4) return; S.t = now;
@@ -1437,7 +1456,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
