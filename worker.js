@@ -935,6 +935,9 @@ async function xRef(env) {
   await ffKv(env, "xref", S);
 }
 // Maç önü: ±2 uur voor de aftrap een feitelijke tweet (sıralama, form, onderlinge duels) voor gevolgde wedstrijden
+// 1X2-oranlar (Maç sonucu) voor tweets: Bet365 indien beschikbaar, anders de eerste bookmaker; zonder naam/link van een bookmaker
+async function xOdds(env, fid) { try { const r = ((await capi(env, "/odds?fixture=" + fid + "&bet=1", 1800)) || [])[0]; const B = (r && r.bookmakers) || []; const bk = B.find(b => b.id === 8) || B[0]; const v = bk && ((bk.bets || []).find(b => b.id === 1) || {}).values; if (!v) return null;
+  const g = k => (v.find(x => x.value === k) || {}).odd; const o = [g("Home"), g("Draw"), g("Away")]; return o.every(Boolean) ? o : null; } catch (e) { return null; } }
 async function xPre(env) {
   if (!env.X_CLIENT_ID || !env.API_KEY) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), S = (await ffKv(env, "xpre")) || { t: 0, d: {} }; if (now - (S.t || 0) < 9 * 6e4) return; S.t = now;
@@ -949,6 +952,7 @@ async function xPre(env) {
     const row = tid => { for (const g of st) for (const r of g) if (r.team.id === tid) return r; return null; }, rh = row(H.id), ra = row(A.id);
     let h2h = []; try { h2h = ((await apiJ("/fixtures/headtohead?h2h=" + H.id + "-" + A.id + "&last=5", env)) || []).filter(x => /^(FT|AET|PEN)$/.test(x.fixture.status.short)); } catch (e) {}
     const tk = new Date(ko + 3 * 36e5).toISOString().slice(11, 16), P = ["🔜 Maç önü | " + lg[0], H.name + " - " + A.name, "🕗 " + tk];
+    { const od = await xOdds(env, id); if (od) P.push("", "💹 Oranlar", H.name + ": " + od[0] + " | Beraberlik: " + od[1] + " | " + A.name + ": " + od[2]); }
     if (rh && ra) P.push("", "📊 Sıralama", H.name + ": " + rh.rank + ". (" + rh.points + " puan)", A.name + ": " + ra.rank + ". (" + ra.points + " puan)");
     const fm = r => String((r && r.form) || "").slice(-5).split("").map(GBM).join(" ");
     if (rh && ra && rh.form && ra.form) P.push("", "📈 Son 5 maç", H.name + ": " + fm(rh), A.name + ": " + fm(ra));
@@ -956,7 +960,7 @@ async function xPre(env) {
       P.push("", "🤝 Son " + h2h.length + " karşılaşma: " + H.name + " " + w1 + "G, " + d + " beraberlik, " + A.name + " " + w2 + "G"); }
     if (P.length <= 3) continue; // geen data: niets tweeten
     const tail = ["", [xMT(H.name, A.name), lg[1]].filter(Boolean).join(" "), "scoreatlas.org/?m=" + id + "&k=x"];
-    let out = P.concat(tail).join("\n"); if (out.length > 270) { const i = P.indexOf("📈 Son 5 maç"); if (i > 0) P.splice(i - 1, 4); out = P.concat(tail).join("\n"); }
+    let out = P.concat(tail).join("\n"); for (const cut of [["📈 Son 5 maç", 4], ["🤝", 2], ["📊 Sıralama", 4]]) { if (out.length <= 280) break; const i = P.findIndex(x => String(x).startsWith(cut[0])); if (i > 0) P.splice(i - 1, cut[1]); out = P.concat(tail).join("\n"); }
     if (out.length > 280) continue;
     try { await xPost(env, out); } catch (e) { await ffKv(env, "xerr", { t: now, e: "pre " + String(e.message).slice(0, 160) }); }
     break; }
