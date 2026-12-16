@@ -878,7 +878,7 @@ return o}
 const PREF = ["FT", "AET", "PEN"];
 async function preBuild(env, fid) {
   const F = ((await capi(env, "/fixtures?id=" + fid, 600)) || [])[0]; if (!F || !F.teams) return null;
-  const h = F.teams.home.id, a = F.teams.away.id, L = F.league.id, S = F.league.season, p = {}, s = {};
+  const h = F.teams.home.id, a = F.teams.away.id, L = F.league.id, S = F.league.season, p = {}, s = {}, R = {};
   const P = [["/injuries?fixture=" + fid, 3600], ["/fixtures/headtohead?h2h=" + h + "-" + a + "&last=5", 21600], ["/standings?league=" + L + "&season=" + S, 600], ["/standings?team=" + h + "&season=" + S, 1800], ["/standings?team=" + a + "&season=" + S, 1800]];
   await Promise.all([...P.map(async ([k, t]) => { try { p[k] = await capi(env, k, t); } catch (e) {} }), ...[h, a].map(async t => { try {
     const L10 = (await capi(env, "/fixtures?team=" + t + "&last=10", 1800)) || [];
@@ -887,21 +887,27 @@ async function preBuild(env, fid) {
     const fin = L10.filter(f => PREF.includes(f.fixture.status.short) && f.score && f.score.halftime && f.score.fulltime && f.score.halftime.home != null && f.score.fulltime.home != null);
     let D = []; if (fin.length) { try { D = (await capi(env, "/fixtures?ids=" + fin.map(f => f.fixture.id).join("-"), 21600)) || []; } catch (e) {} }
     s["f10b:" + t] = f10calc(t, fin, D);
+    p["/fixtures?team=" + t + "&last=10"] = L10.map(f => ({ fixture: { id: f.fixture.id, date: f.fixture.date, timestamp: f.fixture.timestamp, status: { short: f.fixture.status.short } }, league: { id: f.league.id, name: f.league.name }, teams: { home: { id: f.teams.home.id, name: f.teams.home.name, logo: f.teams.home.logo }, away: { id: f.teams.away.id, name: f.teams.away.name, logo: f.teams.away.logo } }, goals: f.goals, score: { halftime: f.score && f.score.halftime } }));
+    R[t] = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home)]; });
   } catch (e) {} })]);
-  const v = { t: Date.now(), p, s };
+  const v = { t: Date.now(), p, s, v2: 1 };
   if (JSON.stringify(v).length > 120000) { delete p["/standings?team=" + h + "&season=" + S]; delete p["/standings?team=" + a + "&season=" + S]; }
   if (JSON.stringify(v).length > 120000) delete p["/standings?league=" + L + "&season=" + S];
-  try { await ffKv(env, "pre:" + fid, v); } catch (e) {} return v;
+  try { await ffKv(env, "pre:" + fid, v); } catch (e) {}
+  if (F.fixture.status.short === "NS" && R[h] && R[a]) { try { const A = (await ffKv(env, "anl")) || {}, now = Date.now(); for (const k in A) if (A[k].ts < now - 3 * 36e5) delete A[k];
+    A[fid] = { ts: (F.fixture.timestamp || 0) * 1000, lg: [L, F.league.name, F.league.country, F.league.logo], h: [h, F.teams.home.name, F.teams.home.logo, R[h]], a: [a, F.teams.away.name, F.teams.away.logo, R[a]] };
+    if (JSON.stringify(A).length < 120000) await ffKv(env, "anl", A); } catch (e) {} }
+  return v;
 }
 // komende wedstrijden (30 u) van gevolgde competities vooraf klaarzetten: 2 per minuut, ververst na 4 u
 const PREL = new Set([203, 204, 205, 206, 2, 3, 848, 39, 140, 135, 78, 61, 88, 94]);
 async function preWarm(env) {
   const st = (await ffKv(env, "prew")) || { q: [], t: 0 }, now = Date.now();
   if (!st.q.length && now - st.t > 30 * 6e4) { st.t = now; const ids = [];
-    for (const off of [0, 1]) { const d = new Date(now + off * 864e5).toISOString().slice(0, 10); let L = []; try { L = (await capi(env, "/fixtures?date=" + d, 900)) || []; } catch (e) {}
-      for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if ((PREL.has(f.league.id) || (f.league.id > 550 && f.league.id < 600 && f.league.country === "Turkey")) && f.fixture.status.short === "NS" && ts > now && ts - now < 30 * 36e5) ids.push([ts, f.fixture.id]); } }
-    st.q = ids.sort((x, y) => x[0] - y[0]).map(x => x[1]).slice(0, 120); }
-  let n = 0; while (st.q.length && n < 2) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
+    for (const off of [0, 1, 2]) { const d = new Date(now + off * 864e5).toISOString().slice(0, 10); let L = []; try { L = (await capi(env, "/fixtures?date=" + d, 900)) || []; } catch (e) {}
+      for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if ((PREL.has(f.league.id) || (f.league.id > 550 && f.league.id < 600 && f.league.country === "Turkey")) && f.fixture.status.short === "NS" && ts > now && ts - now < 48 * 36e5) ids.push([ts, f.fixture.id]); } }
+    st.q = ids.sort((x, y) => x[0] - y[0]).map(x => x[1]).slice(0, 160); }
+  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v2 && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
   await ffKv(env, "prew", st);
 }
 // populaire teams vooraf klaarzetten (1 per minuut, alleen als verouderd)
@@ -1930,9 +1936,10 @@ export default {
         const tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5), ds = tk.toISOString(); d = (f.league.name || "") + (ns ? " · " + ds.slice(8, 10) + "." + ds.slice(5, 7) + " " + ds.slice(11, 16) + " TSİ" : "") + (gl.length ? " · ⚽ " + gl.join(", ") : "") + " · ScoreAtlas'ta canlı takip et"; } } catch (er) {}
       const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${e(t)} · ScoreAtlas</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="og:type" content="website"><meta property="og:site_name" content="ScoreAtlas"><meta property="og:title" content="${e(t)}"><meta property="og:description" content="${e(d)}"><meta property="og:url" content="${e(go)}"><meta property="og:image" content="https://scoreatlas.org/og-v3.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="description" content="${e(d)}"><link rel="canonical" href="${e(go)}"><meta http-equiv="refresh" content="0;url=${e(go)}"></head><body style="font-family:system-ui;background:#eef6f1;color:#0b2e1a;text-align:center;padding:40px"><p><b>${e(t)}</b></p><p><a href="${e(go)}">ScoreAtlas'ta aç ›</a></p><script>location.replace(${JSON.stringify(go)})</script></body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=" + ttl } }); } }
+    if (u.pathname === "/anl") { const A = (await ffKv(env, "anl").catch(() => null)) || {}, now = Date.now(); return new Response(JSON.stringify({ t: now, m: Object.entries(A).filter(([k, x]) => x.ts > now - 2 * 36e5).map(([k, x]) => ({ id: +k, ...x })).sort((x, y) => x.ts - y.ts) }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" } }); }
     if (u.pathname === "/pre") { const fid = +(u.searchParams.get("f") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=120" }; if (!fid) return new Response("{}", { status: 400, headers: H });
       try { const C = await ffKv(env, "pre:" + fid), now = Date.now();
-        if (C && C.p && now - C.t < 20 * 6e4) return new Response(JSON.stringify(C), { headers: H });
+        if (C && C.p && C.v2 && now - C.t < 20 * 6e4) return new Response(JSON.stringify(C), { headers: H });
         if (C && C.p && now - C.t < 2 * 864e5) { ctx.waitUntil(preBuild(env, fid).catch(() => {})); return new Response(JSON.stringify(C), { headers: H }); }
         const v = await preBuild(env, fid); return new Response(JSON.stringify(v || {}), { headers: H });
       } catch (e) { return new Response("{}", { headers: H }); } }
