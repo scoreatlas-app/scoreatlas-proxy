@@ -869,6 +869,7 @@ async function meMark(env, ip) { if (!ip) return; const h = await meH(ip), M = (
 async function meIs(env, ip) { if (!ip) return false; const M = (await ffKv(env, "meip")) || {}, t = M[await meH(ip)]; return !!t && Date.now() - t < 3 * 864e5; }
 const TBP = ["/teams?id=", "/players/squads?team=", "/teams/seasons?team=", "/leagues?team="];
 async function tbBuild(env, tid) { const p = {}; await Promise.all(TBP.map(async k => { try { p[k + tid] = await apiJ(k + tid, env); } catch (e) {} }));
+  if (Object.keys(p).length < TBP.length) { const O = await ffKv(env, "tb:" + tid).catch(() => null); for (const k of TBP) if (!p[k + tid] && O && O.v && O.v.p && O.v.p[k + tid]) p[k + tid] = O.v.p[k + tid]; }
   const v = { p }; if (Object.keys(p).length >= 2) await ffKv(env, "tb:" + tid, { t: Date.now(), v }); return v; }
 // ---- Maç önü-bundel: alles voor het tabblad in één antwoord, centraal bewaard (DO) = snel in elk datacenter ----
 function f10calc(tid,fin,D){const o={n:fin.length,h1f:0,h1a:0,h2f:0,h2a:0,pf:0,pfs:0,pa:0,pas:0,cf:0,ca:0,cn:0};
@@ -1954,7 +1955,7 @@ export default {
       } catch (e) { return new Response("{}", { headers: H }); } }
     if (u.pathname === "/tb") { const tid = +(u.searchParams.get("t") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" }; if (!tid) return new Response("{}", { status: 400, headers: H });
       try { const C = await ffKv(env, "tb:" + tid), now = Date.now();
-        if (C && C.v && now - C.t < 12 * 36e5) return new Response(JSON.stringify(C.v), { headers: H });
+        if (C && C.v && now - C.t < (Object.keys(C.v.p || {}).length < TBP.length ? 10 * 6e4 : 12 * 36e5)) return new Response(JSON.stringify(C.v), { headers: H });
         if (C && C.v && now - C.t < 14 * 864e5) { ctx.waitUntil(tbBuild(env, tid).catch(() => {})); return new Response(JSON.stringify(C.v), { headers: H }); }
         return new Response(JSON.stringify(await tbBuild(env, tid)), { headers: H }); } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: H }); } }
     if (u.pathname === "/pcar") { const pid = +(u.searchParams.get("p") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" }; if (!pid) return new Response("{}", { status: 400, headers: H });
@@ -1962,8 +1963,11 @@ export default {
       const build = async () => { const ys = ((await apiJ("/players/seasons?player=" + pid, env)) || []).map(Number).filter(Boolean).sort((a, b) => b - a).slice(0, 18); const seas = {}; let prof = null;
         for (let i = 0; i < ys.length; i += 6) await Promise.all(ys.slice(i, i + 6).map(async y => { try { const r = await apiJ("/players?id=" + pid + "&season=" + y, env); seas[y] = ((r[0] || {}).statistics) || []; if (!prof && r[0] && r[0].player) prof = r[0].player; } catch (e) {} }));
         let pf = null, tm = []; try { const pr = await apiJ("/players/profiles?player=" + pid, env); pf = (pr[0] || {}).player || null; } catch (e) {} try { tm = await apiJ("/players/teams?player=" + pid, env); } catch (e) {}
-        const v = { ys, seas, prof: Object.assign({}, prof || {}, pf || {}), teams: tm || [] }; if (Object.keys(seas).length) await ffKv(env, key, { t: Date.now(), v }); return v; };
-      try { if (C && C.v && now - C.t < 12 * 36e5) return new Response(JSON.stringify(C.v), { headers: H });
+        const v = { ys, seas, prof: Object.assign({}, prof || {}, pf || {}), teams: tm || [] };
+        if (C && C.v) { for (const y of ys) if (!(y in seas) && C.v.seas && C.v.seas[y]) seas[y] = C.v.seas[y]; v.prof = Object.assign({}, C.v.prof || {}, v.prof); if (!v.teams.length && C.v.teams) v.teams = C.v.teams; } // API-limiet: ontbrekende delen uit de vorige versie houden
+        if (Object.keys(seas).length) await ffKv(env, key, { t: Date.now(), v }); return v; };
+      const inc = C && C.v && (C.v.ys || []).some(y => !((C.v.seas || {})[y])); // onvolledig: na 10 min opnieuw
+      try { if (C && C.v && now - C.t < (inc ? 10 * 6e4 : 12 * 36e5)) return new Response(JSON.stringify(C.v), { headers: H });
         if (C && C.v && now - C.t < 14 * 864e5) { ctx.waitUntil(build().catch(() => {})); return new Response(JSON.stringify(C.v), { headers: H }); }
         return new Response(JSON.stringify(await build()), { headers: H }); } catch (e) { return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: H }); } }
     if (u.pathname === "/pagg") { const pid = +(u.searchParams.get("p") || 0), y = +(u.searchParams.get("s") || 0); const H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "no-store" };
