@@ -9,3 +9,5 @@ node spd.js <old index.html> ; node spd.js <new index.html>              # ms un
 node nlscan.js tr                                                         # Dutch leftovers scan
 ```
 Playwright: /opt/npm-tools/node_modules/playwright, Chrome: /usr/bin/google-chrome.
+
+Echte API (dagwissel, Maç önü, Analiz, teampagina; tijden in ms, -1 = mislukt): `node live.js <map voor screenshots>` → ERR [] en BAD [].
