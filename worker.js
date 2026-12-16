@@ -201,6 +201,19 @@ const FFL = 203;
 // her 3 kurtarış +1; K/D her 2 yenilen gol -1; penaltı kurtarma +5, kaçırma -2; sarı -1, kırmızı -3; kendi kalesine -2; bonus 3/2/1 (maç reytingi).
 // Per wedstrijd berekend uit /fixtures?id= (spelersstats + gebeurtenissen); cron verwerkt 3 nieuwe wedstrijden per stap.
 const ffDO = env => env.CHAT.get(env.CHAT.idFromName("__coach"));
+// Wedstrijdlijsten per dag centraal (DO) bewaren: elk datacenter heeft ze direct, ook als de lokale cache leeg is
+async function blGet(env, k) { try { const r = await ffDO(env).fetch("https://chat/bl-get?k=" + encodeURIComponent(k)); if (!r.ok) return null; return { t: +r.headers.get("x-ts") || 0, txt: await r.text() }; } catch (e) { return null; } }
+async function blPut(env, k, txt, t) { try { await ffDO(env).fetch("https://chat/bl-put?k=" + encodeURIComponent(k) + "&t=" + (t || Date.now()), { method: "POST", body: txt }); } catch (e) {} }
+const dPath = off => "/fixtures?date=" + new Date(Date.now() + off * 864e5).toISOString().slice(0, 10);
+async function dayWarm(env) { // elke minuut 2 dagen controleren (-2..+10, niet vandaag); ververs als ouder dan de TTL
+  const offs = [1, -1, 2, 3, -2, 4, 5, 6, 7, 8, 9, 10], i0 = Math.floor(Date.now() / 6e4) * 2;
+  for (let j = 0; j < 2; j++) { const off = offs[(i0 + j) % offs.length], path = dPath(off), h = await blGet(env, path);
+    const tt = (off < 0 ? 1800 : off === 1 ? 300 : 900) * 1000; if (h && Date.now() - h.t < tt) continue;
+    try { const up = await upF(env, path), txt = await up.text(); rlNote(up, txt); if (!up.ok || /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt) || txt.length < 50) continue;
+      const now = Date.now(); await blPut(env, path, txt, now);
+      await caches.default.put(new Request(UP + path), new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(now) } }));
+    } catch (e) {} }
+}
 async function ffKv(env, k, v) { const st = ffDO(env); if (v === undefined) return (await st.fetch("https://chat/ff-get?k=" + encodeURIComponent(k))).json(); await st.fetch("https://chat/ff-put", { method: "POST", body: JSON.stringify({ k, v }) }); }
 function ffMatch(fx) {
   const n = v => +v || 0, ev = fx.events || [], T = (fx.players || []).map(t => t.team && t.team.id);
@@ -1526,7 +1539,7 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -2009,6 +2022,7 @@ export default {
         else if (/^\/fixtures\?ids=[\d-]+$/.test(path) || (/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) < 0)) { try { const L = JSON.parse(txt).response || [], now = Date.now() / 1000; if (L.length && L.every(f => f && f.fixture && ["FT", "AET", "PEN", "CANC", "ABD", "AWD", "WO"].includes(f.fixture.status.short) && f.fixture.timestamp && now - f.fixture.timestamp > 3 * 3600)) fin = "1"; } catch (e) {} }
         const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=" + Math.max(21600, Math.round(T / 1000)), "x-ts": String(Date.now()), ...(fin ? { "x-fin": fin } : {}) } });
         ctx.waitUntil(cache.put(key, st));
+        if (/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) !== 0 && dayOff(path) >= -3 && dayOff(path) <= 12) ctx.waitUntil(blPut(env, path, txt));
       }
       return { txt, status: up.status, ok: up.ok && !bad };
     };
@@ -2016,6 +2030,7 @@ export default {
     const fetchOnce = (tries) => { const k = T + path; let pr = UPF.get(k); if (!pr) { pr = fetchOnce0(tries).finally(() => UPF.delete(k)); UPF.set(k, pr); } return pr; };
     const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
+    if (/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) !== 0) { const ag0 = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 1e12; if (ag0 > T) { const h = await blGet(env, path); if (h && h.txt && h.t > Date.now() - ag0) { res = new Response(h.txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(h.t) } }); ctx.waitUntil(cache.put(key, res.clone())); } } }
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
     const TF = res && res.headers.get("x-fin") === "1" ? Math.max(T, 21600000) : T; // afgelopen wedstrijd (zie x-fin): 6 uur vers
     const maxStale = dayOff(path) !== null && TF <= 60000 ? 600000 : TF <= 60000 ? 120000 : Math.max(21600000, TF); // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
@@ -2061,6 +2076,8 @@ export class Chat {
     if (u.pathname === "/cnt-add") { const b = JSON.parse(await req.text()), k = "n:" + b.m, o = (await this.s.storage.get(k)) || {}; for (const [t, n] of Object.entries(b.c)) o[t] = (o[t] || 0) + n; await this.s.storage.put(k, o); if (Math.random() < 0.05) { const L = await this.s.storage.list({ prefix: "n:" }); for (const kk of L.keys()) if (+kk.slice(2) < b.m - 60) await this.s.storage.delete(kk); } return J({ ok: 1 }); }
     if (u.pathname === "/cnt-get") { const L = await this.s.storage.list({ prefix: "n:" }), out = {}; for (const [k, v] of L) out[k.slice(2)] = v; return J(out); }
     if (u.pathname === "/ff-put") { const b = JSON.parse(await req.text()); await this.s.storage.put("f:" + b.k, b.v); return J({ ok: 1 }); }
+    if (u.pathname === "/bl-put") { const k = u.searchParams.get("k"), t = +u.searchParams.get("t") || Date.now(), txt = await req.text(), n = Math.ceil(txt.length / 40000), o = { ["b:" + k]: { t, n } }; for (let i = 0; i < n; i++) o["b:" + k + ":" + i] = txt.slice(i * 40000, (i + 1) * 40000); await this.s.storage.put(o); return J({ ok: 1, n }); }
+    if (u.pathname === "/bl-get") { const k = u.searchParams.get("k"), h = await this.s.storage.get("b:" + k); if (!h) return new Response("", { status: 404 }); const ks = Array.from({ length: h.n }, (_, i) => "b:" + k + ":" + i), m = await this.s.storage.get(ks); return new Response(ks.map(x => m.get(x) || "").join(""), { headers: { "x-ts": String(h.t) } }); }
     if (u.pathname === "/ff-get") { return J((await this.s.storage.get("f:" + u.searchParams.get("k"))) ?? null); }
     if (u.pathname === "/co-all") { const m = await this.s.storage.list({ prefix: "c:" }); return J([...m.values()]); }
     if (u.pathname === "/rget") { const m = await this.s.storage.list({ prefix: "r:" }); return J([...m.values()]); }
