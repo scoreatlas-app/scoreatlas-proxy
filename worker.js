@@ -878,7 +878,7 @@ return o}
 const PREF = ["FT", "AET", "PEN"];
 async function preBuild(env, fid) {
   const F = ((await capi(env, "/fixtures?id=" + fid, 600)) || [])[0]; if (!F || !F.teams) return null;
-  const h = F.teams.home.id, a = F.teams.away.id, L = F.league.id, S = F.league.season, p = {}, s = {}, R = {};
+  const h = F.teams.home.id, a = F.teams.away.id, L = F.league.id, S = F.league.season, p = {}, s = {}, R = {}, DL = {};
   const P = [["/injuries?fixture=" + fid, 3600], ["/fixtures/headtohead?h2h=" + h + "-" + a + "&last=5", 21600], ["/standings?league=" + L + "&season=" + S, 600], ["/standings?team=" + h + "&season=" + S, 1800], ["/standings?team=" + a + "&season=" + S, 1800]];
   await Promise.all([...P.map(async ([k, t]) => { try { p[k] = await capi(env, k, t); } catch (e) {} }), ...[h, a].map(async t => { try {
     const L10 = (await capi(env, "/fixtures?team=" + t + "&last=10", 1800)) || [];
@@ -888,14 +888,15 @@ async function preBuild(env, fid) {
     let D = []; if (fin.length) { try { D = (await capi(env, "/fixtures?ids=" + fin.map(f => f.fixture.id).join("-"), 21600)) || []; } catch (e) {} }
     s["f10b:" + t] = f10calc(t, fin, D);
     p["/fixtures?team=" + t + "&last=10"] = L10.map(f => ({ fixture: { id: f.fixture.id, date: f.fixture.date, timestamp: f.fixture.timestamp, status: { short: f.fixture.status.short } }, league: { id: f.league.id, name: f.league.name }, teams: { home: { id: f.teams.home.id, name: f.teams.home.name, logo: f.teams.home.logo }, away: { id: f.teams.away.id, name: f.teams.away.name, logo: f.teams.away.logo } }, goals: f.goals, score: { halftime: f.score && f.score.halftime } }));
+    { const C = {}; for (const f of L10) { const lg = f.league || {}; if ([1, 2, 3, 4, 5, 6, 9, 10, 15, 531, 848].includes(lg.id) || /cup|kupa|copa|coupe|pokal|beker|ta[cç]a|trophy|shield|friendl|super ?cup|play-?off/i.test(lg.name || "")) continue; const k = lg.id; C[k] = C[k] || [0, lg.id, lg.name, lg.country]; C[k][0]++; } const b = Object.values(C).sort((x, y) => y[0] - x[0])[0]; DL[t] = b ? [b[1], b[2], b[3]] : null; }
     R[t] = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home), hm ? 1 : 0]; });
   } catch (e) {} })]);
-  const v = { t: Date.now(), p, s, v2: 1, v3: 1 };
+  const v = { t: Date.now(), p, s, v2: 1, v3: 1, v4: 1 };
   if (JSON.stringify(v).length > 120000) { delete p["/standings?team=" + h + "&season=" + S]; delete p["/standings?team=" + a + "&season=" + S]; }
   if (JSON.stringify(v).length > 120000) delete p["/standings?league=" + L + "&season=" + S];
   try { await ffKv(env, "pre:" + fid, v); } catch (e) {}
   if (F.fixture.status.short === "NS" && R[h] && R[a]) { try { const A = (await ffKv(env, "anl")) || {}, now = Date.now(); for (const k in A) if (A[k].ts < now - 3 * 36e5) delete A[k];
-    A[fid] = { ts: (F.fixture.timestamp || 0) * 1000, lg: [L, F.league.name, F.league.country, F.league.logo], h: [h, F.teams.home.name, F.teams.home.logo, R[h]], a: [a, F.teams.away.name, F.teams.away.logo, R[a]] };
+    A[fid] = { ts: (F.fixture.timestamp || 0) * 1000, lg: [L, F.league.name, F.league.country, F.league.logo], h: [h, F.teams.home.name, F.teams.home.logo, R[h], DL[h]], a: [a, F.teams.away.name, F.teams.away.logo, R[a], DL[a]] };
     if (JSON.stringify(A).length < 120000) await ffKv(env, "anl", A); } catch (e) {} }
   return v;
 }
@@ -907,7 +908,7 @@ async function preWarm(env) {
     for (const off of [0, 1, 2]) { const d = new Date(now + off * 864e5).toISOString().slice(0, 10); let L = []; try { L = (await capi(env, "/fixtures?date=" + d, 900)) || []; } catch (e) {}
       for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if ((PREL.has(f.league.id) || (f.league.id > 550 && f.league.id < 600 && f.league.country === "Turkey")) && f.fixture.status.short === "NS" && ts > now && ts - now < 48 * 36e5) ids.push([ts, f.fixture.id]); } }
     st.q = ids.sort((x, y) => x[0] - y[0]).map(x => x[1]).slice(0, 160); }
-  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v3 && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
+  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v4 && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
   await ffKv(env, "prew", st);
 }
 // populaire teams vooraf klaarzetten (1 per minuut, alleen als verouderd)
