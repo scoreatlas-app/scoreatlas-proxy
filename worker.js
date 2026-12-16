@@ -878,6 +878,8 @@ D.forEach(f=>{(f.events||[]).forEach(e=>{if(e.type!="Goal"||(e.time&&e.time.elap
 let a=null,b=null;(f.statistics||[]).forEach(z=>{const v=(z.statistics||[]).find(q=>q.type=="Corner Kicks");if(v&&v.value!=null){if(z.team&&z.team.id==tid)a=+v.value;else b=+v.value}});if(a!=null&&b!=null){o.cf+=a;o.ca+=b;o.cn++}});o.lu=[];D.slice().sort((x,y)=>y.fixture.timestamp-x.fixture.timestamp).forEach(f=>{if(o.lu.length>=3)return;const L=(f.lineups||[]).find(z=>z.team&&z.team.id==tid);if(L&&(L.startXI||[]).length>=9&&L.startXI.every(x=>x.player&&x.player.grid))o.lu.push({f:L.formation||"",x:L.startXI.map(x=>({id:x.player.id,name:x.player.name,number:x.player.number,pos:x.player.pos,grid:x.player.grid}))})})}
 return o}
 const PREF = ["FT", "AET", "PEN"];
+// onvolledige bundel (API-limiet tijdens het klaarzetten): niet als "vers" tellen en nooit over een volledige heen schrijven
+const preInc = C => Object.keys((C && C.s) || {}).filter(k => k.startsWith("f10b:")).length < 2;
 async function preBuild(env, fid) {
   const F = ((await capi(env, "/fixtures?id=" + fid, 600)) || [])[0]; if (!F || !F.teams) return null;
   const h = F.teams.home.id, a = F.teams.away.id, L = F.league.id, S = F.league.season, p = {}, s = {}, R = {}, DL = {};
@@ -896,7 +898,7 @@ async function preBuild(env, fid) {
   const v = { t: Date.now(), p, s, v2: 1, v3: 1, v4: 1 };
   if (JSON.stringify(v).length > 120000) { delete p["/standings?team=" + h + "&season=" + S]; delete p["/standings?team=" + a + "&season=" + S]; }
   if (JSON.stringify(v).length > 120000) delete p["/standings?league=" + L + "&season=" + S];
-  try { await ffKv(env, "pre:" + fid, v); } catch (e) {}
+  try { const O = preInc(v) ? await ffKv(env, "pre:" + fid) : null; if (O && O.p && !preInc(O) && v.t - O.t < 2 * 864e5) return O; await ffKv(env, "pre:" + fid, v); } catch (e) {}
   if (F.fixture.status.short === "NS" && R[h] && R[a]) { try { const A = (await ffKv(env, "anl")) || {}, now = Date.now(); for (const k in A) if (A[k].ts < now - 3 * 36e5) delete A[k];
     A[fid] = { ts: (F.fixture.timestamp || 0) * 1000, lg: [L, F.league.name, F.league.country, F.league.logo], h: [h, F.teams.home.name, F.teams.home.logo, R[h], DL[h]], a: [a, F.teams.away.name, F.teams.away.logo, R[a], DL[a]] };
     if (JSON.stringify(A).length < 120000) await ffKv(env, "anl", A); } catch (e) {} }
@@ -910,7 +912,7 @@ async function preWarm(env) {
     for (const off of [0, 1, 2]) { const d = new Date(now + off * 864e5).toISOString().slice(0, 10); let L = []; try { L = (await capi(env, "/fixtures?date=" + d, 900)) || []; } catch (e) {}
       for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if ((PREL.has(f.league.id) || (f.league.id > 550 && f.league.id < 600 && f.league.country === "Turkey")) && f.fixture.status.short === "NS" && ts > now && ts - now < 48 * 36e5) ids.push([ts, f.fixture.id]); } }
     st.q = ids.sort((x, y) => x[0] - y[0]).map(x => x[1]).slice(0, 160); }
-  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v4 && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
+  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v4 && !preInc(C) && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
   await ffKv(env, "prew", st);
 }
 // populaire teams vooraf klaarzetten (1 per minuut, alleen als verouderd)
@@ -1946,7 +1948,7 @@ export default {
     if (u.pathname === "/anl") { const A = (await ffKv(env, "anl").catch(() => null)) || {}, now = Date.now(); return new Response(JSON.stringify({ t: now, m: Object.entries(A).filter(([k, x]) => x.ts > now - 2 * 36e5).map(([k, x]) => ({ id: +k, ...x })).sort((x, y) => x.ts - y.ts) }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" } }); }
     if (u.pathname === "/pre") { const fid = +(u.searchParams.get("f") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=120" }; if (!fid) return new Response("{}", { status: 400, headers: H });
       try { const C = await ffKv(env, "pre:" + fid), now = Date.now();
-        if (C && C.p && C.v2 && now - C.t < 20 * 6e4) return new Response(JSON.stringify(C), { headers: H });
+        if (C && C.p && C.v2 && now - C.t < (preInc(C) ? 2 : 20) * 6e4) return new Response(JSON.stringify(C), { headers: H });
         if (C && C.p && now - C.t < 2 * 864e5) { ctx.waitUntil(preBuild(env, fid).catch(() => {})); return new Response(JSON.stringify(C), { headers: H }); }
         const v = await preBuild(env, fid); return new Response(JSON.stringify(v || {}), { headers: H });
       } catch (e) { return new Response("{}", { headers: H }); } }
