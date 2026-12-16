@@ -888,9 +888,9 @@ async function preBuild(env, fid) {
     let D = []; if (fin.length) { try { D = (await capi(env, "/fixtures?ids=" + fin.map(f => f.fixture.id).join("-"), 21600)) || []; } catch (e) {} }
     s["f10b:" + t] = f10calc(t, fin, D);
     p["/fixtures?team=" + t + "&last=10"] = L10.map(f => ({ fixture: { id: f.fixture.id, date: f.fixture.date, timestamp: f.fixture.timestamp, status: { short: f.fixture.status.short } }, league: { id: f.league.id, name: f.league.name }, teams: { home: { id: f.teams.home.id, name: f.teams.home.name, logo: f.teams.home.logo }, away: { id: f.teams.away.id, name: f.teams.away.name, logo: f.teams.away.logo } }, goals: f.goals, score: { halftime: f.score && f.score.halftime } }));
-    R[t] = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home)]; });
+    R[t] = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home), hm ? 1 : 0]; });
   } catch (e) {} })]);
-  const v = { t: Date.now(), p, s, v2: 1 };
+  const v = { t: Date.now(), p, s, v2: 1, v3: 1 };
   if (JSON.stringify(v).length > 120000) { delete p["/standings?team=" + h + "&season=" + S]; delete p["/standings?team=" + a + "&season=" + S]; }
   if (JSON.stringify(v).length > 120000) delete p["/standings?league=" + L + "&season=" + S];
   try { await ffKv(env, "pre:" + fid, v); } catch (e) {}
@@ -907,7 +907,7 @@ async function preWarm(env) {
     for (const off of [0, 1, 2]) { const d = new Date(now + off * 864e5).toISOString().slice(0, 10); let L = []; try { L = (await capi(env, "/fixtures?date=" + d, 900)) || []; } catch (e) {}
       for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if ((PREL.has(f.league.id) || (f.league.id > 550 && f.league.id < 600 && f.league.country === "Turkey")) && f.fixture.status.short === "NS" && ts > now && ts - now < 48 * 36e5) ids.push([ts, f.fixture.id]); } }
     st.q = ids.sort((x, y) => x[0] - y[0]).map(x => x[1]).slice(0, 160); }
-  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v2 && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
+  let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v3 && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
   await ffKv(env, "prew", st);
 }
 // populaire teams vooraf klaarzetten (1 per minuut, alleen als verouderd)
