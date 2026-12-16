@@ -731,12 +731,13 @@ async function xAuto(env) {
         const hasLo = L.some(f => XLO[f.league.id] && f.fixture.status.short === "NS");
         const ms = L.filter(f => BL[f.league.id] && f.fixture.status.short === "NS" && ([203, 206, 2, 3, 848].includes(f.league.id) || TOPB.has(f.teams.home.id) || TOPB.has(f.teams.away.id))).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
         if (ms.length || hasLo) {
+          const OD = {}; await Promise.all(ms.slice(0, 24).map(async f => { const o = await xOdds(env, f.fixture.id); if (o) OD[f.fixture.id] = o; }));
           const lines = []; let lastL = null;
           const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
-          for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name); }
+          for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) { const od = OD[f.fixture.id]; lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name + (od ? " | " + od.join(" · ") : "")); } }
           const dl = new Date(now + 3 * 36e5), AY = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
           if (!ms.length) lines.push("", "Bugün alt liglerde maçlar var 👇");
-          const dg = dl.getUTCDate() + " " + AY[dl.getUTCMonth()], head = pk(["Günaydın! ☀️ Bugün sahada neler var, " + dg + ":", "📅 Bugünün maç programı (" + dg + "):", dg + " · Bugün izlenecek maçlar 👇", "Bugün kimler sahada? ⚽ " + dg + " programı:"], dl.getUTCDate()), tags = "";
+          const dg = dl.getUTCDate() + " " + AY[dl.getUTCMonth()], head = pk(["Günaydın! ☀️ Bugün sahada neler var, " + dg + ":", "📅 Bugünün maç programı (" + dg + "):", dg + " · Bugün izlenecek maçlar 👇", "Bugün kimler sahada? ⚽ " + dg + " programı:"], dl.getUTCDate()) + (Object.keys(OD).length ? "\n💹 Oranlar: ev sahibi · beraberlik · deplasman" : ""), tags = "";
           const t1 = xFit([head, ...lines], 280 - tags.length - 2) ; const used = t1.split("\n").length - 1, rest = lines.slice(used).filter((x, i, A) => !(x === "" && i === 0));
           try { const bim = await xAutoImg(env, "b-" + day); const r = await xPost(env, t1 + tags, null, bim ? [bim] : null); sent++; let last = r && r.id; if (rest.length && last) { try { const r2 = await xPost(env, "Devamı:\n" + xFit(rest, 265), last); if (r2 && r2.id) last = r2.id; } catch (e) {} }
             const lo = []; // alt ligler krijgen nu een eigen tweet met görsel (2-b)
