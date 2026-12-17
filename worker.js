@@ -929,7 +929,7 @@ async function anlWarm(env) {
     st.q = ids.sort((x, y) => x[0] - y[0]).slice(0, 400); }
   if (!st.q.length) { await ffKv(env, "anlw", st); return; }
   const A = await anlGet(env); let n = 0, ch = false;
-  while (st.q.length && n < 2) { const q = st.q.shift(); if (A[q[1]]) continue; n++;
+  while (st.q.length && n < 4) { const q = st.q.shift(); if (A[q[1]]) continue; n++;
     try { const [Lh, La] = await Promise.all([q[6], q[9]].map(t => capi(env, "/fixtures?team=" + t + "&last=10", 21600).catch(() => null)));
       if (!Lh || !La) continue; const H = anlRowsW(Lh, q[6]), Aw = anlRowsW(La, q[9]); if (H.R.length < 3 || Aw.R.length < 3) continue;
       A[q[1]] = { ts: q[0], lg: [q[2], q[3], q[4], q[5]], h: [q[6], q[7], q[8], H.R, H.DL], a: [q[9], q[10], q[11], Aw.R, Aw.DL] }; ch = true; } catch (e) {} }
