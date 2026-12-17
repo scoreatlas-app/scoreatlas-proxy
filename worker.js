@@ -725,7 +725,7 @@ async function xAuto(env) {
     try { sent = await xSA(env, P, note, sent); } catch (e) {}
     // Nederlandse clubs uit (gebruiker: alleen Süper Lig + Europa)
     // 2-) maçbülteni om ~11:00 TSİ op dagen met Süper Lig / Europese / bekerduels (1 tweet, zo nodig 1 antwoord)
-    { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = (day === "2026-12-17" ? "bulR2" : "bul") + day; // 17-12: bülten opnieuw (eerste poging mislukte door subrequest-limiet)
+    { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = (day === "2026-12-17" ? "bulR3" : "bul") + day; // 17-12: bülten opnieuw (eerste poging mislukte door subrequest-limiet)
       if (sent < 2 && !P[kb] && hr >= 11 && hr < 14) {
         const BL = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 206: "🏆 Türkiye Kupası" };
         const TOPB = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 505, 489, 496, 492, 497, 85, 81, 80, 91]);
@@ -733,7 +733,7 @@ async function xAuto(env) {
         const hasLo = L.some(f => XLO[f.league.id] && f.fixture.status.short === "NS");
         const ms = L.filter(f => BL[f.league.id] && f.fixture.status.short === "NS" && ([203, 206, 2, 3, 848].includes(f.league.id) || TOPB.has(f.teams.home.id) || TOPB.has(f.teams.away.id))).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
         if (ms.length || hasLo) {
-          const OD = {}; await Promise.all(ms.slice(0, 12).map(async f => { const o = await xOdds(env, f.fixture.id); if (o) OD[f.fixture.id] = o; }));
+          const OD = {}; { const M = (await ffKv(env, "od:" + new Date(now + 3 * 36e5).toISOString().slice(0, 10))) || {}; for (const f of ms) if (M[f.fixture.id]) OD[f.fixture.id] = M[f.fixture.id]; }
           const lines = []; let lastL = null;
           const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
           for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) { const od = OD[f.fixture.id]; lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name + (od ? " | " + od.join(" · ") : "")); } }
@@ -944,6 +944,14 @@ async function xRef(env) {
 // 1X2-oranlar (Maç sonucu) voor tweets: Bet365 indien beschikbaar, anders de eerste bookmaker; zonder naam/link van een bookmaker
 async function xOdds(env, fid) { try { const r = ((await capi(env, "/odds?fixture=" + fid + "&bet=1", 1800)) || [])[0]; const B = (r && r.bookmakers) || []; const bk = B.find(b => b.id === 8) || B[0]; const v = bk && ((bk.bets || []).find(b => b.id === 1) || {}).values; if (!v) return null;
   const g = k => (v.find(x => x.value === k) || {}).odd; const o = [g("Home"), g("Draw"), g("Away")]; return o.every(Boolean) ? o : null; } catch (e) { return null; } }
+// Oranlar vooraf ophalen in de opwarm-ronde (eigen verzoek-limiet), zodat tweets maar één opslag-lezing nodig hebben
+const ODL = new Set([203, 204, 206, 2, 3, 848, 39, 140, 135, 61, 78]);
+async function oddsWarm(env) { for (const off of [0, 1]) { const d = new Date(Date.now() + 3 * 36e5 + off * 864e5).toISOString().slice(0, 10), k = "od:" + d, M = (await ffKv(env, k)) || {};
+  let L = []; try { L = (await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 900)) || []; } catch (e) { continue; }
+  const todo = L.filter(f => ODL.has(f.league.id) && f.fixture.status.short === "NS" && !(f.fixture.id in M)).slice(0, 4); if (!todo.length) continue;
+  for (const f of todo) { M[f.fixture.id] = (await xOdds(env, f.fixture.id)) || 0; }
+  await ffKv(env, k, M); return; } }
+async function oddsGet(env, fid, ts) { const d = new Date((ts || Date.now() / 1000) * 1000 + 3 * 36e5).toISOString().slice(0, 10), M = (await ffKv(env, "od:" + d)) || {}; return M[fid] || null; }
 async function xPre(env) {
   if (!env.X_CLIENT_ID || !env.API_KEY) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), S = (await ffKv(env, "xpre")) || { t: 0, d: {} }; if (now - (S.t || 0) < 9 * 6e4) return; S.t = now;
@@ -958,7 +966,7 @@ async function xPre(env) {
     const row = tid => { for (const g of st) for (const r of g) if (r.team.id === tid) return r; return null; }, rh = row(H.id), ra = row(A.id);
     let h2h = []; try { h2h = ((await apiJ("/fixtures/headtohead?h2h=" + H.id + "-" + A.id + "&last=5", env)) || []).filter(x => /^(FT|AET|PEN)$/.test(x.fixture.status.short)); } catch (e) {}
     const tk = new Date(ko + 3 * 36e5).toISOString().slice(11, 16), P = ["🔜 Maç önü | " + lg[0], H.name + " - " + A.name, "🕗 " + tk];
-    { const od = await xOdds(env, id); if (od) P.push("", "💹 Oranlar", H.name + ": " + od[0] + " | Beraberlik: " + od[1] + " | " + A.name + ": " + od[2]); }
+    { const od = (await oddsGet(env, id, f.fixture.timestamp)) || (await xOdds(env, id)); if (od) P.push("", "💹 Oranlar", H.name + ": " + od[0] + " | Beraberlik: " + od[1] + " | " + A.name + ": " + od[2]); }
     if (rh && ra) P.push("", "📊 Sıralama", H.name + ": " + rh.rank + ". (" + rh.points + " puan)", A.name + ": " + ra.rank + ". (" + ra.points + " puan)");
     const fm = r => String((r && r.form) || "").slice(-5).split("").map(GBM).join(" ");
     if (rh && ra && rh.form && ra.form) P.push("", "📈 Son 5 maç", H.name + ": " + fm(rh), A.name + ": " + fm(ra));
@@ -1559,7 +1567,7 @@ export default {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
-    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
+    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
