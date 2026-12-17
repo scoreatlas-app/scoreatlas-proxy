@@ -920,7 +920,6 @@ function anlRowsW(L10, t) { const C = {}; for (const f of L10) { const lg = f.le
   const R = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home), hm ? 1 : 0]; });
   return { R, DL: b ? [b[1], b[2], b[3]] : null }; }
 // Bülten-dekking: alle competities met odds-bülten (breder dan PREL), 2 wedstrijden per ronde, alleen 2 lichte API-verzoeken per wedstrijd
-const ANLX = new Set([...PREL, 552, 553, 207, 218, 197, 119, 113, 103, 106, 345, 210, 286, 333, 235, 307, 253, 71, 128, 262, 40, 141, 136, 79, 62, 89, 95, 41, 42, 43, 80, 120, 137, 172, 271, 283, 318, 332, 373, 383, 188, 98, 292, 169, 90, 144, 179, 1, 4, 5, 9, 10, 15]);
 async function anlWarm(env) {
   const st = (await ffKv(env, "anlw")) || { q: [], t: 0 }, now = Date.now();
   if (!st.q.length && now - st.t > 30 * 6e4) { st.t = now; const A = await anlGet(env), ids = [];
@@ -938,6 +937,7 @@ async function anlWarm(env) {
 }
 // komende wedstrijden (30 u) van gevolgde competities vooraf klaarzetten: 2 per minuut, ververst na 4 u
 const PREL = new Set([203, 204, 205, 206, 2, 3, 848, 39, 140, 135, 78, 61, 88, 94]);
+const ANLX = new Set([...PREL, 552, 553, 207, 218, 197, 119, 113, 103, 106, 345, 210, 286, 333, 235, 307, 253, 71, 128, 262, 40, 141, 136, 79, 62, 89, 95, 41, 42, 43, 80, 120, 137, 172, 271, 283, 318, 332, 373, 383, 188, 98, 292, 169, 90, 144, 179, 1, 4, 5, 9, 10, 15]);
 async function preWarm(env) {
   const st = (await ffKv(env, "prew")) || { q: [], t: 0 }, now = Date.now();
   if (!st.q.length && now - st.t > 30 * 6e4) { st.t = now; const ids = [];
@@ -2038,7 +2038,6 @@ export default {
         const tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5), ds = tk.toISOString(); d = (f.league.name || "") + (ns ? " · " + ds.slice(8, 10) + "." + ds.slice(5, 7) + " " + ds.slice(11, 16) + " TSİ" : "") + (gl.length ? " · ⚽ " + gl.join(", ") : "") + " · ScoreAtlas'ta canlı takip et"; } } catch (er) {}
       const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${e(t)} · ScoreAtlas</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="og:type" content="website"><meta property="og:site_name" content="ScoreAtlas"><meta property="og:title" content="${e(t)}"><meta property="og:description" content="${e(d)}"><meta property="og:url" content="${e(go)}"><meta property="og:image" content="https://scoreatlas.org/og-v3.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="description" content="${e(d)}"><link rel="canonical" href="${e(go)}"><meta http-equiv="refresh" content="0;url=${e(go)}"></head><body style="font-family:system-ui;background:#eef6f1;color:#0b2e1a;text-align:center;padding:40px"><p><b>${e(t)}</b></p><p><a href="${e(go)}">ScoreAtlas'ta aç ›</a></p><script>location.replace(${JSON.stringify(go)})</script></body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=" + ttl } }); } }
-    if (u.pathname === "/pub/anlw") { const st = (await ffKv(env, "anlw")) || {}, b = await blGet(env, "anlx"); let e = ""; try { await anlWarm(env); } catch (x) { e = String(x && x.stack || x).slice(0, 400); } return new Response(JSON.stringify({ q: (st.q || []).length, t: st.t, bl: b ? b.txt.length : -1, e, q0: (st.q || []).slice(0, 3) }), { headers: { "content-type": "application/json" } }); }
     if (u.pathname === "/anl") { const A = await anlGet(env), now = Date.now(); return new Response(JSON.stringify({ t: now, m: Object.entries(A).filter(([k, x]) => x.ts > now - 2 * 36e5).map(([k, x]) => ({ id: +k, ...x })).sort((x, y) => x.ts - y.ts) }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" } }); }
     if (u.pathname === "/pre") { const fid = +(u.searchParams.get("f") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=120" }; if (!fid) return new Response("{}", { status: 400, headers: H });
       try { const C = await ffKv(env, "pre:" + fid), now = Date.now();
