@@ -2451,9 +2451,24 @@ async function pushJob(env) {
   for (const f of fx) {
     const id = f.fixture.id, h = f.goals.home || 0, a = f.goals.away || 0;
     now[id] = h + "-" + a;
-    const p = prev[id];
-    if (p === undefined || p === now[id]) continue;
+    const p0 = prev[id];
+    if (p0 === undefined) continue;
+    const pp = String(p0).split("~"), p = pp[0];
+    if (p === now[id]) continue;
     const [ph, pa] = p.split("-").map(Number);
+    if (h + a < ph + pa) {
+      // Gol iptali (VAR): pas na ~75 s bevestigen, zodat een korte haper in de data geen valse melding geeft
+      const tN = Date.now();
+      if (pp[1] === now[id] && tN - (+pp[2] || tN) >= 75000) {
+        const cs = h < ph && a >= pa ? 0 : a < pa && h >= ph ? 1 : -1, ct = cs === 0 ? f.teams.home : cs === 1 ? f.teams.away : null;
+        const GC = { tr: "🚫 GOL İPTAL", nl: "🚫 DOELPUNT AFGEKEURD", en: "🚫 GOAL DISALLOWED", de: "🚫 TOR ABERKANNT", es: "🚫 GOL ANULADO", fr: "🚫 BUT ANNULÉ", it: "🚫 GOL ANNULLATO", pt: "🚫 GOLO ANULADO" };
+        const hn0 = f.teams.home.name, an0 = f.teams.away.name;
+        for (const s0 of act) if (((s0.f || []).includes(id) && pmask(s0, id, 8)) || (s0.t || []).includes(hn0) || (s0.t || []).includes(an0)) send.push([s0, { title: (GC[s0.l] || GC.en) + (ct ? " · " + ct.name : ""), body: pscore(f) + "\n📺 VAR\n🏆 " + f.league.name, icon: (ct && ct.logo) || "", tag: "g" + id + "-" + (ph + pa), url: "/?m=" + id }]);
+        continue;
+      }
+      now[id] = p + "~" + now[id] + "~" + (pp[1] === now[id] ? pp[2] : tN);
+      continue;
+    }
     if (h + a <= ph + pa) continue;
     const gl = (f.events || []).filter((e) => e.type === "Goal" && !/missed|cancel/i.test(e.detail || ""));
     // Scorend team volgt uit de scorewijziging; de gebeurtenissenlijst loopt soms achter (dan is het "laatste doelpunt" nog een oud doelpunt)
