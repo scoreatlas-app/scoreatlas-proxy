@@ -207,7 +207,7 @@ async function blPut(env, k, txt, t) { try { await ffDO(env).fetch("https://chat
 const dPath = off => "/fixtures?date=" + new Date(Date.now() + off * 864e5).toISOString().slice(0, 10);
 async function dayWarm(env) { // elke minuut 2 dagen controleren (-2..+10, niet vandaag); ververs als ouder dan de TTL
   const offs = [1, -1, 2, 3, -2, 4, 5, 6, 7, 8, 9, 10], i0 = Math.floor(Date.now() / 6e4) * 2;
-  for (let j = 0; j < 2; j++) { const off = offs[(i0 + j) % offs.length], path = dPath(off), h = await blGet(env, path);
+  for (let j = 0; j < 3; j++) { const off = offs[(i0 + j) % offs.length], path = dPath(off), h = await blGet(env, path);
     const tt = (off < 0 ? 1800 : off === 1 ? 300 : 900) * 1000; if (h && Date.now() - h.t < tt) continue;
     try { const up = await upF(env, path), txt = await up.text(); rlNote(up, txt); if (!up.ok || /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || /rateLimit|Too many requests/i.test(txt) || txt.length < 50) continue;
       const now = Date.now(); await blPut(env, path, txt, now);
@@ -733,7 +733,7 @@ async function xAuto(env) {
         const hasLo = L.some(f => XLO[f.league.id] && f.fixture.status.short === "NS");
         const ms = L.filter(f => BL[f.league.id] && f.fixture.status.short === "NS" && ([203, 206, 2, 3, 848].includes(f.league.id) || TOPB.has(f.teams.home.id) || TOPB.has(f.teams.away.id))).sort((a, b) => a.fixture.timestamp - b.fixture.timestamp);
         if (ms.length || hasLo) {
-          const OD = {}; await Promise.all(ms.slice(0, 24).map(async f => { const o = await xOdds(env, f.fixture.id); if (o) OD[f.fixture.id] = o; }));
+          const OD = {}; await Promise.all(ms.slice(0, 12).map(async f => { const o = await xOdds(env, f.fixture.id); if (o) OD[f.fixture.id] = o; }));
           const lines = []; let lastL = null;
           const tk = f => new Date(f.fixture.timestamp * 1000 + 3 * 36e5).toISOString().slice(11, 16);
           for (const lid of [203, 206, 2, 3, 848, 39, 140, 135, 61]) { const g = ms.filter(f => f.league.id === lid); if (!g.length) continue; lines.push("", BL[lid]); for (const f of g) { const od = OD[f.fixture.id]; lines.push(tk(f) + " " + f.teams.home.name + " - " + f.teams.away.name + (od ? " | " + od.join(" · ") : "")); } }
@@ -1557,7 +1557,8 @@ async function refJob(env, k) {
 export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
-    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
+    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
