@@ -1061,6 +1061,12 @@ async function xAnl(env) {
   } catch (e) { await ffKv(env, "xerr", { t: now, e: "anl " + String(e.message).slice(0, 160) }); S.m.push({ id: c.id, skip: 1, h: H, a: Aw, f, fp, top: [sk] }); }
   await ffKv(env, "xanl", S);
 }
+// IndexNow: alle pagina's uit de sitemap aanmelden bij Bing/Yandex/Seznam (eerst alles, daarna wekelijks opnieuw)
+const INOWK = "dd0a00940444dcbae1804f8212226c2f";
+async function indexNow(env) { const S = (await ffKv(env, "inow")) || { t: 0 }; if (Date.now() - S.t < 7 * 864e5) return;
+  const x = await (await fetch("https://scoreatlas.org/sitemap.xml", { cf: { cacheTtl: 0 } })).text(), U = [...x.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]); if (U.length < 10) return;
+  const r = await fetch("https://api.indexnow.org/indexnow", { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify({ host: "scoreatlas.org", key: INOWK, keyLocation: "https://scoreatlas.org/" + INOWK + ".txt", urlList: U.slice(0, 10000) }) });
+  await ffKv(env, "inow", { t: r.ok ? Date.now() : Date.now() - 6 * 864e5, s: r.status, n: U.length }); }
 async function xPre(env) {
   if (!env.X_CLIENT_ID || !env.API_KEY) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), S = (await ffKv(env, "xpre")) || { t: 0, d: {} }; if (now - (S.t || 0) < 9 * 6e4) return; S.t = now;
@@ -1677,6 +1683,7 @@ export default {
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xAnl(env).catch(() => {})); ctx.waitUntil(anlWarm(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
     if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
+    if (ev.cron === "*/20 * * * *") ctx.waitUntil(indexNow(env).catch(() => {}));
     if (ev.cron === "*/20 * * * *" && env.CHAT) ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-fix?d=2026-12-17&k=direct&n=25&once=test1217").catch(() => {})); // eenmalig: 25 testbezoeken van 17 dec eraf
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
