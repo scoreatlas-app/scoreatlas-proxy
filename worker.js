@@ -1575,6 +1575,7 @@ export default {
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
     if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
+    if (ev.cron === "*/20 * * * *" && env.CHAT) ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-fix?d=2026-12-17&k=direct&n=25&once=test1217").catch(() => {})); // eenmalig: 25 testbezoeken van 17 dec eraf
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -1827,6 +1828,8 @@ export default {
       // Ziyaretçi kaynağı: elk apparaat telt 1x per dag (de site stuurt alleen een korte code, geen persoonsgegevens)
       const H = { ...cors, "content-type": "application/json" };
       if (req.method !== "POST" || !env.CHAT) return new Response("{}", { headers: H });
+      // test- en botbrowsers niet meetellen
+      if (/HeadlessChrome|Playwright|Puppeteer|bot|crawl|spider|Lighthouse|curl|python|node-fetch/i.test(req.headers.get("user-agent") || "")) return new Response("{}", { headers: H });
       let b = {}; try { b = JSON.parse((await req.text()).slice(0, 200)); } catch (e) {}
       const k = String(b.s || "");
       if (!/^(x|ig|fb|tt|yt|wa|tg|rd|li|google|search|push|app|direct|other)$/.test(k)) return new Response("{}", { headers: H });
@@ -2109,6 +2112,7 @@ export class Chat {
     if (u.pathname === "/am") return this.am(req, ip, J);
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
+    if (u.pathname === "/src-fix") { const k = u.searchParams.get("k") || "", d = u.searchParams.get("d") || "", n = Math.min(100, +u.searchParams.get("n") || 0), once = "once:" + (u.searchParams.get("once") || ""); if (await this.s.storage.get(once)) return J({ skip: 1 }); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = Math.max(0, (o[k] || 0) - n); if (!o[k]) delete o[k]; await this.s.storage.put("d:" + d, o); await this.s.storage.put(once, 1); return J({ ok: 1, o }); }
     if (u.pathname === "/src-add") { const k = u.searchParams.get("s") || "", d = new Date().toISOString().slice(0, 10); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = (o[k] || 0) + 1; await this.s.storage.put("d:" + d, o); return J({ ok: 1 }); }
     if (u.pathname === "/nws-add") { const d = new Date().toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k of (u.searchParams.get("k") || "").split(",")) { if (!/^(pg|mo|dq|dm|dl|[vr]:[0-9a-f-]{8})$/.test(k) || (!(k in o) && Object.keys(o).length >= 500)) continue; o[k] = (o[k] || 0) + 1; } await this.s.storage.put("n:" + d, o); return J({ ok: 1 }); }
     if (u.pathname === "/nws-get") { const n = Math.min(90, Math.max(1, +u.searchParams.get("d") || 1)), out = {}; for (let i = 0; i < n; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k in o) out[k] = (out[k] || 0) + o[k]; } return J({ n, s: out }); }
