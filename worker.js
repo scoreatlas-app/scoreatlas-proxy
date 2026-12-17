@@ -303,6 +303,7 @@ async function luCoach(env, tid) {
     const L = await capi(env, "/fixtures?team=" + tid + "&last=1", 10800); const f = L[0]; if (!f || !f.fixture) return 0;
     { const X = CDEP[tid]; if (X && (f.fixture.timestamp || 0) * 1000 < Date.parse(X.d)) { LUT[tid] = Date.parse(X.d); return X.cur; } }
     const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid);
+    { const X = CDEP[tid]; if (X && u && u.coach && X.out.includes(u.coach.id) && Date.now() - Date.parse(X.d) < 45 * 864e5) { LUT[tid] = Date.parse(X.d); return X.cur; } } // opstelling noemt nog de vertrokken trainer
     if (u && u.coach && u.coach.id) { LUT[tid] = (f.fixture.timestamp || 0) * 1000; return u.coach.id; } return 0;
   } catch (e) { return 0; }
 }
@@ -2022,7 +2023,7 @@ export default {
     if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies|odds)/.test(u.pathname) || /^\/odds\/(live|mapping|bookmakers|bets)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
     { const m = /^\/players\/(topscorers|topassists|topyellowcards|topredcards)\?league=(\d+)&season=(\d+)$/.exec(path); if (m && (+m[2] === 205 || XLO[+m[2]] || (+m[2] > 550 && +m[2] < 600 && (await xLoFill(env), XLO[+m[2]])))) { try { const A = await lgAgg(env, ctx, +m[2], +m[3]); if (A.n) return new Response(JSON.stringify(lgTopJson(A, m[1], +m[2], +m[3])), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } }); } catch (e) {} } }
     { const cm = /^\/coachs\?team=(\d+)$/.exec(path); if (cm) { try { // huidige trainer = trainer uit de laatste opstelling (API-Football /coachs loopt vaak achter)
-        const tid = +cm[1], ck = path + (CDEP[tid] ? "#" + CDEP[tid].d : ""), jh = { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=3600" };
+        const tid = +cm[1], ck = path + (CDEP[tid] ? "#2" + CDEP[tid].d : ""), jh = { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=3600" };
         // centraal bewaard (max 3 dagen): direct tonen, na 3 uur op de achtergrond verversen (koud duurde dit tot 13 s)
         const build = async () => {
         let cs = (await capi(env, path, 43200)) || []; const lc = await luCoach(env, tid);
