@@ -725,7 +725,7 @@ async function xAuto(env) {
     try { sent = await xSA(env, P, note, sent); } catch (e) {}
     // Nederlandse clubs uit (gebruiker: alleen Süper Lig + Europa)
     // 2-) maçbülteni om ~11:00 TSİ op dagen met Süper Lig / Europese / bekerduels (1 tweet, zo nodig 1 antwoord)
-    { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = "bul" + day;
+    { const hr = new Date(now + 3 * 36e5).getUTCHours(), kb = (day === "2026-12-17" ? "bulR" : "bul") + day; // 17-12: bülten opnieuw (eerste poging mislukte door subrequest-limiet)
       if (sent < 2 && !P[kb] && hr >= 11 && hr < 14) {
         const BL = { 203: "🇹🇷 Süper Lig", 2: "🏆 Şampiyonlar Ligi", 3: "🇪🇺 Avrupa Ligi", 848: "🇪🇺 Konferans Ligi", 206: "🏆 Türkiye Kupası" };
         const TOPB = new Set([541, 529, 530, 50, 42, 40, 33, 49, 47, 505, 489, 496, 492, 497, 85, 81, 80, 91]);
