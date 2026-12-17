@@ -2022,11 +2022,19 @@ export default {
     if (!/^\/(fixtures|standings|leagues|players|coachs|injuries|teams|transfers|sidelined|venues|countries|trophies|odds)/.test(u.pathname) || /^\/odds\/(live|mapping|bookmakers|bets)/.test(u.pathname)) return new Response("Not found", { status: 404, headers: cors });
     { const m = /^\/players\/(topscorers|topassists|topyellowcards|topredcards)\?league=(\d+)&season=(\d+)$/.exec(path); if (m && (+m[2] === 205 || XLO[+m[2]] || (+m[2] > 550 && +m[2] < 600 && (await xLoFill(env), XLO[+m[2]])))) { try { const A = await lgAgg(env, ctx, +m[2], +m[3]); if (A.n) return new Response(JSON.stringify(lgTopJson(A, m[1], +m[2], +m[3])), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "no-store" } }); } catch (e) {} } }
     { const cm = /^\/coachs\?team=(\d+)$/.exec(path); if (cm) { try { // huidige trainer = trainer uit de laatste opstelling (API-Football /coachs loopt vaak achter)
-        const tid = +cm[1]; let cs = (await capi(env, path, 43200)) || []; const lc = await luCoach(env, tid);
+        const tid = +cm[1], ck = path + (CDEP[tid] ? "#" + CDEP[tid].d : ""), jh = { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=3600" };
+        // centraal bewaard (max 3 dagen): direct tonen, na 3 uur op de achtergrond verversen (koud duurde dit tot 13 s)
+        const build = async () => {
+        let cs = (await capi(env, path, 43200)) || []; const lc = await luCoach(env, tid);
         if (lc) { if (!cs.some(c => c.id === lc)) { const L = await capi(env, "/coachs?id=" + lc, 86400); if (L && L[0]) cs = [L[0], ...cs]; }
           cs = cs.map(c => c.id === lc ? coFix(c, tid) : c); const me = cs.find(c => c.id === lc), st = me && ((me.career || []).find(k => k.team && k.team.id === tid && !k.end) || {}).start;
           if (me) cs = cs.map(c => c.id === lc ? c : { ...c, career: (c.career || []).map(k => k.team && k.team.id === tid && !k.end ? { ...k, end: st || new Date().toISOString().slice(0, 10) } : k) }); }
-        return new Response(JSON.stringify({ get: "coachs", parameters: { team: String(tid) }, errors: [], results: cs.length, paging: { current: 1, total: 1 }, response: cs }), { headers: { ...cors, "content-type": "application/json", "Cache-Control": "public, max-age=3600" } });
+        const txt = JSON.stringify({ get: "coachs", parameters: { team: String(tid) }, errors: [], results: cs.length, paging: { current: 1, total: 1 }, response: cs });
+        if (lc && cs.some(c => c.id === lc)) ctx.waitUntil(blPut(env, ck, txt)); // alleen bewaren als de trainer uit de opstelling bekend is
+        return txt; };
+        const h = await blGet(env, ck), ag = h && h.txt ? Date.now() - h.t : 1e12;
+        if (ag < 3 * 864e5) { if (ag > 3 * 36e5) ctx.waitUntil(build().catch(() => {})); return new Response(h.txt, { headers: jh }); }
+        return new Response(await build(), { headers: jh });
       } catch (e) {} } }
     { const im = /^\/coachs\?id=(\d+)$/.exec(path); if (im) { try { // huidige club volgens de opstellingen (coachmap) i.p.v. de achterlopende loopbaan
         const cid = +im[1]; let cs = (await capi(env, path, 86400)) || []; const st = await ffKv(env, "cmap"), cur = st && st.CM && st.CM[cid];
