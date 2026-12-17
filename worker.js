@@ -205,6 +205,12 @@ const ffDO = env => env.CHAT.get(env.CHAT.idFromName("__coach"));
 async function blGet(env, k) { try { const r = await ffDO(env).fetch("https://chat/bl-get?k=" + encodeURIComponent(k)); if (!r.ok) return null; return { t: +r.headers.get("x-ts") || 0, txt: await r.text() }; } catch (e) { return null; } }
 async function blPut(env, k, txt, t) { try { await ffDO(env).fetch("https://chat/bl-put?k=" + encodeURIComponent(k) + "&t=" + (t || Date.now()), { method: "POST", body: txt }); } catch (e) {} }
 const dPath = off => "/fixtures?date=" + new Date(Date.now() + off * 864e5).toISOString().slice(0, 10);
+// Gol/asist/kart krallığı centraal bewaren en vooraf verversen (elke ~3 u) voor de belangrijkste competities
+const TOPRX = /^\/players\/top(scorers|assists|yellowcards|redcards)\?league=\d+&season=\d{4}$/;
+const TOPL = [203, 204, 205, 206, 39, 140, 135, 78, 61, 88, 94, 2, 3, 848, 40, 144];
+async function topWarm(env) { const now = new Date(), S = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1, EP = ["topscorers", "topassists", "topyellowcards", "topredcards"], i0 = Math.floor(Date.now() / 12e4) * 2;
+  for (let j = 0; j < 2; j++) { const n = (i0 + j) % (TOPL.length * EP.length), path = "/players/" + EP[n % 4] + "?league=" + TOPL[Math.floor(n / 4)] + "&season=" + S; const h = await blGet(env, path); if (h && Date.now() - h.t < 3 * 36e5) continue;
+    try { const up = await upF(env, path), txt = await up.text(); rlNote(up, txt); if (!up.ok || /"errors":\s*(\{[^}]|\[[^\]])/.test(txt) || txt.length < 200) continue; const t = Date.now(); await blPut(env, path, txt, t); await caches.default.put(new Request(UP + path), new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(t) } })); } catch (e) {} } }
 async function dayWarm(env) { // elke minuut 2 dagen controleren (-2..+10, niet vandaag); ververs als ouder dan de TTL
   const offs = [1, -1, 2, 3, -2, 4, 5, 6, 7, 8, 9, 10], i0 = Math.floor(Date.now() / 6e4) * 2;
   for (let j = 0; j < 3; j++) { const off = offs[(i0 + j) % offs.length], path = dPath(off), h = await blGet(env, path);
@@ -1567,7 +1573,7 @@ export default {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
-    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
+    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
   },
@@ -2055,6 +2061,7 @@ export default {
         const st = new Response(txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=" + Math.max(21600, Math.round(T / 1000)), "x-ts": String(Date.now()), ...(fin ? { "x-fin": fin } : {}) } });
         ctx.waitUntil(cache.put(key, st));
         if (/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) !== 0 && dayOff(path) >= -3 && dayOff(path) <= 12) ctx.waitUntil(blPut(env, path, txt));
+        if (TOPRX.test(path) && txt.length > 200) ctx.waitUntil(blPut(env, path, txt));
       }
       return { txt, status: up.status, ok: up.ok && !bad };
     };
@@ -2062,7 +2069,7 @@ export default {
     const fetchOnce = (tries) => { const k = T + path; let pr = UPF.get(k); if (!pr) { pr = fetchOnce0(tries).finally(() => UPF.delete(k)); UPF.set(k, pr); } return pr; };
     const fetchFresh = (tries) => fetchOnce(tries).then(x => ({ r: new Response(x.txt, { status: x.status, headers: { "content-type": "application/json" } }), ok: x.ok }));
     let res = await cache.match(key);
-    if (/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) !== 0) { const ag0 = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 1e12; if (ag0 > T) { const h = await blGet(env, path); if (h && h.txt && h.t > Date.now() - ag0) { res = new Response(h.txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(h.t) } }); ctx.waitUntil(cache.put(key, res.clone())); } } }
+    if ((/^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/.test(path) && dayOff(path) !== 0) || TOPRX.test(path)) { const ag0 = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 1e12; if (ag0 > T) { const h = await blGet(env, path); if (h && h.txt && h.t > Date.now() - ag0) { res = new Response(h.txt, { headers: { "content-type": "application/json", "Cache-Control": "public, max-age=21600", "x-ts": String(h.t) } }); ctx.waitUntil(cache.put(key, res.clone())); } } }
     const age = res ? Date.now() - Number(res.headers.get("x-ts") || 0) : 0;
     const TF = res && res.headers.get("x-fin") === "1" ? Math.max(T, 21600000) : T; // afgelopen wedstrijd (zie x-fin): 6 uur vers
     const maxStale = dayOff(path) !== null && TF <= 60000 ? 600000 : TF <= 60000 ? 120000 : Math.max(21600000, TF); // wedstrijdlijst: tot 10 min oud direct tonen en op de achtergrond verversen; overige live: max 2 min
