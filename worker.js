@@ -990,7 +990,13 @@ function anlPredW(x) { const poi = (l, k) => { let f = 1; for (let i = 2; i <= k
   const aH = rg(wv(H, 0)), dH = rg(wv(H, 1)), aA = rg(wv(A, 0)), dA = rg(wv(A, 1)), d = anlLgSW(x.h[4]) - anlLgSW(x.a[4]), cl = v => Math.min(5, Math.max(.15, v));
   const lh = cl((aH + dA) / 2 * Math.exp(2.2 * d) * 1.1), la = cl((aA + dH) / 2 * Math.exp(-2.2 * d) * .9); let p1 = 0, px = 0, p2 = 0; const SL = [];
   for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const p = poi(lh, i) * poi(la, j); if (i > j) p1 += p; else if (i < j) p2 += p; else px += p; SL.push([i + "-" + j, p]); }
-  const t = p1 + px + p2; SL.sort((u, v) => v[1] - u[1]); return { p1: p1 / t, px: px / t, p2: p2 / t, top: SL.slice(0, 3).map(z => z[0]), lh, la }; }
+  const t = p1 + px + p2; SL.sort((u, v) => v[1] - u[1]); return { p1: p1 / t, px: px / t, p2: p2 / t, top: SL.slice(0, 3).map(z => z[0]), SL, lh, la }; }
+// Model + markt: 1X2-oranlar zijn veel beter gekalibreerd dan ons vormmodel, dus voor tweets mengen (35% model, 65% markt) en de scores herwegen
+function anlBlendW(P, od) { if (!od) return { ...P, m: 0 }; const q = od.map(v => 1 / +v), s = q[0] + q[1] + q[2]; if (!(s > 0)) return { ...P, m: 0 };
+  const b = [.35 * P.p1 + .65 * q[0] / s, .35 * P.px + .65 * q[1] / s, .35 * P.p2 + .65 * q[2] / s], mo = [P.p1, P.px, P.p2];
+  const cls = sc => { const [i, j] = sc.split("-").map(Number); return i > j ? 0 : i === j ? 1 : 2; };
+  const SL = P.SL.map(([sc, p]) => [sc, p * b[cls(sc)] / (mo[cls(sc)] || 1e-9)]).sort((u, v) => v[1] - u[1]);
+  return { ...P, p1: b[0], px: b[1], p2: b[2], top: SL.slice(0, 3).map(z => z[0]), m: 1 }; }
 const XANL_TR = /Galatasaray|Fenerbah|Be[sş]ikta[sş]|Trabzonspor|Ba[sş]ak[sş]ehir|G[oö]ztepe|Samsunspor/i;
 async function xAnl(env) {
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
@@ -1019,10 +1025,15 @@ async function xAnl(env) {
     const lg = (x.lg || [])[0], nm = x.h[1] + " " + x.a[1]; let pr = 0;
     if (lg === 203) pr = 100; else if (XANL_TR.test(nm) && [2, 3, 848, 206].includes(lg)) pr = 95; else if ([2, 3, 848].includes(lg)) pr = 80; else if ([39, 140, 135, 78, 61].includes(lg)) pr = 70; else if ([204, 205, 206].includes(lg)) pr = 50; else continue;
     if (XANL_TR.test(nm)) pr += 5; C.push({ id, x, pr }); }
-  C.sort((u, v) => v.pr - u.pr || u.x.ts - v.x.ts); const c = C[0]; if (!c) { await ffKv(env, "xanl", S); return; }
-  const x = c.x, P = anlPredW(x), H = x.h[1], Aw = x.a[1], f = P.p1 >= P.px && P.p1 >= P.p2 ? "1" : P.p2 >= P.px ? "2" : "X", fp = pc(f === "1" ? P.p1 : f === "2" ? P.p2 : P.px);
+  // Alleen duidelijke wedstrijden tweeten: met oranlar, favoriet ≥ 58% (Turkse belangstelling ≥ 52%); toss-ups (zoals 36/26/38) overslaan
+  const OM = (await ffKv(env, "od:" + day)) || {}, K = [];
+  C.sort((u, v) => v.pr - u.pr || u.x.ts - v.x.ts);
+  for (const c of C.slice(0, 40)) { const od = OM[c.id] || null; if (!od) continue; const P = anlBlendW(anlPredW(c.x), od), mx = Math.max(P.p1, P.p2);
+    if (mx < (c.pr >= 95 ? .52 : .58) || P.px >= mx) continue; K.push({ ...c, P, od, mx }); }
+  K.sort((u, v) => (v.pr + 40 * v.mx) - (u.pr + 40 * u.mx)); const c = K[0]; if (!c) { await ffKv(env, "xanl", S); return; }
+  const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : P.p2);
   const lgn = (XLG[x.lg[0]] || [x.lg[1], ""]), tk = new Date(x.ts + 3 * 36e5).toISOString().slice(11, 16);
-  const od = (await oddsGet(env, c.id, x.ts / 1000)) || (await xOdds(env, c.id).catch(() => null));
+  const od = c.od;
   const head = ["🎯 ScoreAtlas Analiz | " + lgn[0], H + " – " + Aw + " · " + tk, "", H + " kazanır: %" + pc(P.p1), "Beraberlik: %" + pc(P.px), Aw + " kazanır: %" + pc(P.p2), "", "⚽ Olası skorlar: " + P.top.join(" · ")];
   const xg = "🥅 Beklenen gol: " + P.lh.toFixed(1) + " – " + P.la.toFixed(1), oo = od ? "💹 " + H + " " + od[0] + " | Beraberlik " + od[1] + " | " + Aw + " " + od[2] : "", tail = ["", [xMT(H, Aw), lgn[1]].filter(Boolean).join(" "), "scoreatlas.org/?m=" + c.id + "&k=x"];
   let out = ""; const os = od ? "💹 Oranlar 1: " + od[0] + " | X: " + od[1] + " | 2: " + od[2] : ""; for (const v of [[xg, "", oo], ["", oo], [xg, "", os], ["", os], [xg], []]) { out = head.concat(v.filter((z, i, a) => z || (i < a.length - 1 && a[i + 1]))).concat(tail).join("\n").replace(/\n{3,}/g, "\n\n"); if (out.length <= 280) break; }
