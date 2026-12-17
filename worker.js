@@ -908,10 +908,33 @@ async function preBuild(env, fid) {
   if (JSON.stringify(v).length > 120000) { delete p["/standings?team=" + h + "&season=" + S]; delete p["/standings?team=" + a + "&season=" + S]; }
   if (JSON.stringify(v).length > 120000) delete p["/standings?league=" + L + "&season=" + S];
   try { const O = preInc(v) ? await ffKv(env, "pre:" + fid) : null; if (O && O.p && !preInc(O) && v.t - O.t < 2 * 864e5) return O; await ffKv(env, "pre:" + fid, v); } catch (e) {}
-  if (F.fixture.status.short === "NS" && R[h] && R[a]) { try { const A = (await ffKv(env, "anl")) || {}, now = Date.now(); for (const k in A) if (A[k].ts < now - 3 * 36e5) delete A[k];
+  if (F.fixture.status.short === "NS" && R[h] && R[a]) { try { const A = await anlGet(env);
     A[fid] = { ts: (F.fixture.timestamp || 0) * 1000, lg: [L, F.league.name, F.league.country, F.league.logo], h: [h, F.teams.home.name, F.teams.home.logo, R[h], DL[h]], a: [a, F.teams.away.name, F.teams.away.logo, R[a], DL[a]] };
-    if (JSON.stringify(A).length < 120000) await ffKv(env, "anl", A); } catch (e) {} }
+    await anlPut(env, A); } catch (e) {} }
   return v;
+}
+// Analiz-opslag: in stukken (meer dan 120 kB mogelijk), met terugval op de oude sleutel
+async function anlGet(env) { try { const b = await blGet(env, "anlx"); if (b && b.txt) return JSON.parse(b.txt); } catch (e) {} return (await ffKv(env, "anl").catch(() => null)) || {}; }
+async function anlPut(env, A) { const now = Date.now(); for (const k in A) if (!A[k] || A[k].ts < now - 3 * 36e5) delete A[k]; await blPut(env, "anlx", JSON.stringify(A)); }
+function anlRowsW(L10, t) { const C = {}; for (const f of L10) { const lg = f.league || {}; if ([1, 2, 3, 4, 5, 6, 9, 10, 15, 531, 848].includes(lg.id) || /cup|kupa|copa|coupe|pokal|beker|ta[cç]a|trophy|shield|friendl|super ?cup|play-?off/i.test(lg.name || "")) continue; const k = lg.id; C[k] = C[k] || [0, lg.id, lg.name, lg.country]; C[k][0]++; } const b = Object.values(C).sort((x, y) => y[0] - x[0])[0];
+  const R = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home), hm ? 1 : 0]; });
+  return { R, DL: b ? [b[1], b[2], b[3]] : null }; }
+// Bülten-dekking: alle competities met odds-bülten (breder dan PREL), 2 wedstrijden per ronde, alleen 2 lichte API-verzoeken per wedstrijd
+const ANLX = new Set([...PREL, 552, 553, 207, 218, 197, 119, 113, 103, 106, 345, 210, 286, 333, 235, 307, 253, 71, 128, 262, 40, 141, 136, 79, 62, 89, 95, 41, 42, 43, 80, 120, 137, 172, 271, 283, 318, 332, 373, 383, 188, 98, 292, 169, 90, 144, 179, 1, 4, 5, 9, 10, 15]);
+async function anlWarm(env) {
+  const st = (await ffKv(env, "anlw")) || { q: [], t: 0 }, now = Date.now();
+  if (!st.q.length && now - st.t > 30 * 6e4) { st.t = now; const A = await anlGet(env), ids = [];
+    for (const off of [0, 1, 2]) { const d = new Date(now + 3 * 36e5 + off * 864e5).toISOString().slice(0, 10); let L = []; try { L = (await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 900)) || []; } catch (e) {}
+      for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if (A[f.fixture.id] || f.fixture.status.short !== "NS" || ts < now + 10 * 6e4 || ts - now > 50 * 36e5) continue; if (!ANLX.has(f.league.id)) continue;
+        ids.push([ts, f.fixture.id, f.league.id, f.league.name, f.league.country, f.league.logo, f.teams.home.id, f.teams.home.name, f.teams.home.logo, f.teams.away.id, f.teams.away.name, f.teams.away.logo]); } }
+    st.q = ids.sort((x, y) => x[0] - y[0]).slice(0, 400); }
+  if (!st.q.length) { await ffKv(env, "anlw", st); return; }
+  const A = await anlGet(env); let n = 0, ch = false;
+  while (st.q.length && n < 2) { const q = st.q.shift(); if (A[q[1]]) continue; n++;
+    try { const [Lh, La] = await Promise.all([q[6], q[9]].map(t => capi(env, "/fixtures?team=" + t + "&last=10", 21600).catch(() => null)));
+      if (!Lh || !La) continue; const H = anlRowsW(Lh, q[6]), Aw = anlRowsW(La, q[9]); if (H.R.length < 3 || Aw.R.length < 3) continue;
+      A[q[1]] = { ts: q[0], lg: [q[2], q[3], q[4], q[5]], h: [q[6], q[7], q[8], H.R, H.DL], a: [q[9], q[10], q[11], Aw.R, Aw.DL] }; ch = true; } catch (e) {} }
+  if (ch) await anlPut(env, A); await ffKv(env, "anlw", st);
 }
 // komende wedstrijden (30 u) van gevolgde competities vooraf klaarzetten: 2 per minuut, ververst na 4 u
 const PREL = new Set([203, 204, 205, 206, 2, 3, 848, 39, 140, 135, 78, 61, 88, 94]);
@@ -922,7 +945,7 @@ async function preWarm(env) {
       for (const f of L) { const ts = (f.fixture.timestamp || 0) * 1000; if ((PREL.has(f.league.id) || (f.league.id > 550 && f.league.id < 600 && f.league.country === "Turkey")) && f.fixture.status.short === "NS" && ts > now && ts - now < 48 * 36e5) ids.push([ts, f.fixture.id]); } }
     st.q = ids.sort((x, y) => x[0] - y[0]).map(x => x[1]).slice(0, 160); }
   let n = 0; while (st.q.length && n < 3) { const fid = st.q.shift(); const C = await ffKv(env, "pre:" + fid); if (C && C.v4 && !preInc(C) && now - C.t < 4 * 36e5) continue; n++; try { await preBuild(env, fid); } catch (e) {} }
-  await ffKv(env, "prew", st);
+  await ffKv(env, "prew", st); return n;
 }
 // populaire teams vooraf klaarzetten (1 per minuut, alleen als verouderd)
 const TBWARM = [611, 645, 549, 998, 564, 541, 529, 530, 50, 33, 40, 42, 49, 47, 157, 165, 85, 496, 505, 489, 492, 194, 211, 212];
@@ -990,7 +1013,7 @@ async function xAnl(env) {
   if (S.d !== day) { S.d = day; S.n = 0; S.m = []; }
   // 2) vanaf 11:30 tot 3 analyses, één per ronde, minstens 60 min voor de aftrap
   if (hr < 11.5 || hr >= 22 || S.n >= 3) { await ffKv(env, "xanl", S); return; }
-  const A = (await ffKv(env, "anl").catch(() => null)) || {}, done = new Set(S.m.map(x => x.id)), C = [];
+  const A = await anlGet(env), done = new Set(S.m.map(x => x.id)), C = [];
   for (const [k, x] of Object.entries(A)) { const id = +k; if (done.has(id) || !x || !x.h || !x.a || x.ts - now < 60 * 6e4) continue;
     if (new Date(x.ts + 3 * 36e5).toISOString().slice(0, 10) !== day) continue; if ((x.h[3] || []).length < 5 || (x.a[3] || []).length < 5) continue;
     const lg = (x.lg || [])[0], nm = x.h[1] + " " + x.a[1]; let pr = 0;
@@ -1622,7 +1645,7 @@ export default {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
     if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xAnl(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
-    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
+    if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil((async () => { let n = 3; try { n = await preWarm(env); } catch (e) {} if ((n || 0) <= 1) { try { await anlWarm(env); } catch (e) {} } })()); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
     if (ev.cron === "*/20 * * * *" && env.CHAT) ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-fix?d=2026-12-17&k=direct&n=25&once=test1217").catch(() => {})); // eenmalig: 25 testbezoeken van 17 dec eraf
     if (ev.cron === "7,37 * * * *") { if (env.CHAT) { const k = Math.floor(ev.scheduledTime / 1800000); ctx.waitUntil(refJob(env, k).catch(() => {})); } return; }
     ctx.waitUntil(prewarm(env, new Date(ev.scheduledTime).getUTCMinutes() < 20));
@@ -2015,7 +2038,7 @@ export default {
         const tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5), ds = tk.toISOString(); d = (f.league.name || "") + (ns ? " · " + ds.slice(8, 10) + "." + ds.slice(5, 7) + " " + ds.slice(11, 16) + " TSİ" : "") + (gl.length ? " · ⚽ " + gl.join(", ") : "") + " · ScoreAtlas'ta canlı takip et"; } } catch (er) {}
       const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${e(t)} · ScoreAtlas</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="og:type" content="website"><meta property="og:site_name" content="ScoreAtlas"><meta property="og:title" content="${e(t)}"><meta property="og:description" content="${e(d)}"><meta property="og:url" content="${e(go)}"><meta property="og:image" content="https://scoreatlas.org/og-v3.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="description" content="${e(d)}"><link rel="canonical" href="${e(go)}"><meta http-equiv="refresh" content="0;url=${e(go)}"></head><body style="font-family:system-ui;background:#eef6f1;color:#0b2e1a;text-align:center;padding:40px"><p><b>${e(t)}</b></p><p><a href="${e(go)}">ScoreAtlas'ta aç ›</a></p><script>location.replace(${JSON.stringify(go)})</script></body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=" + ttl } }); } }
-    if (u.pathname === "/anl") { const A = (await ffKv(env, "anl").catch(() => null)) || {}, now = Date.now(); return new Response(JSON.stringify({ t: now, m: Object.entries(A).filter(([k, x]) => x.ts > now - 2 * 36e5).map(([k, x]) => ({ id: +k, ...x })).sort((x, y) => x.ts - y.ts) }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" } }); }
+    if (u.pathname === "/anl") { const A = await anlGet(env), now = Date.now(); return new Response(JSON.stringify({ t: now, m: Object.entries(A).filter(([k, x]) => x.ts > now - 2 * 36e5).map(([k, x]) => ({ id: +k, ...x })).sort((x, y) => x.ts - y.ts) }), { headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=300" } }); }
     if (u.pathname === "/pre") { const fid = +(u.searchParams.get("f") || 0), H = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "Cache-Control": "public, max-age=120" }; if (!fid) return new Response("{}", { status: 400, headers: H });
       try { const C = await ffKv(env, "pre:" + fid), now = Date.now();
         if (C && C.p && C.v2 && now - C.t < (preInc(C) ? 2 : 20) * 6e4) return new Response(JSON.stringify(C), { headers: H });
