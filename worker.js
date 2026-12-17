@@ -1010,10 +1010,10 @@ async function xAnl(env) {
       if (!f) continue; const st = f.fixture.status.short; if (!/^(FT|AET|PEN)$/.test(st)) { if (/^(NS|1H|HT|2H|ET|BT|P|LIVE|SUSP|INT)$/.test(st)) open = true; continue; }
       const gh = f.goals.home, ga = f.goals.away, res = gh > ga ? "1" : gh < ga ? "2" : "X", ok = res === p.f, sk = p.top.includes(gh + "-" + ga);
       const fn = p.f === "1" ? p.h : p.f === "2" ? p.a : "Beraberlik";
-      L.push((ok ? "✅ " : "❌ ") + p.h + " " + gh + "-" + ga + " " + p.a + "\nTahmin: " + fn + " (%" + p.fp + ")" + (sk ? " · skor da tuttu 🎯" : "")); }
+      L.push((ok ? "✅ " : "❌ ") + p.h + " " + gh + "-" + ga + " " + p.a + "\nTahminimiz: " + (p.f === "X" ? "Beraberlik" : fn + " kazanır") + " (%" + p.fp + ")" + (sk ? " · skor tam tuttu 🎯" : "")); }
     if (!open) { S.r = S.d; if (L.length) { const ok = L.filter(x => x.startsWith("✅")).length;
-      let out = "📊 Dünkü ScoreAtlas analizleri: " + ok + "/" + L.length + "\n\n" + L.join("\n\n") + "\n\nBugünün analizleri: scoreatlas.org";
-      if (out.length > 280) out = "📊 Dünkü ScoreAtlas analizleri: " + ok + "/" + L.length + "\n\n" + L.map(x => x.split("\n")[0]).join("\n") + "\n\nscoreatlas.org";
+      let out = "📊 Dünkü analizlerimiz: " + L.length + " maçta " + ok + " doğru\n\n" + L.join("\n\n") + "\n\nBugünün analizleri: scoreatlas.org";
+      if (out.length > 280) out = "📊 Dünkü analizlerimiz: " + L.length + " maçta " + ok + " doğru\n\n" + L.map(x => x.split("\n")[0]).join("\n") + "\n\nscoreatlas.org";
       try { await xPost(env, out); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anlr " + String(e.message).slice(0, 160) }); } await ffKv(env, "xanl", S); return; } }
   }
   if (S.d !== day) { S.d = day; S.n = 0; S.m = []; }
@@ -1034,11 +1034,17 @@ async function xAnl(env) {
   const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : P.p2);
   const lgn = (XLG[x.lg[0]] || [x.lg[1], ""]), tk = new Date(x.ts + 3 * 36e5).toISOString().slice(11, 16);
   const od = c.od;
-  const head = ["🎯 ScoreAtlas Analiz | " + lgn[0], H + " – " + Aw + " · " + tk, "", H + " kazanır: %" + pc(P.p1), "Beraberlik: %" + pc(P.px), Aw + " kazanır: %" + pc(P.p2), "", "⚽ Olası skorlar: " + P.top.join(" · ")];
-  const xg = "🥅 Beklenen gol: " + P.lh.toFixed(1) + " – " + P.la.toFixed(1), oo = od ? "💹 " + H + " " + od[0] + " | Beraberlik " + od[1] + " | " + Aw + " " + od[2] : "", tail = ["", [xMT(H, Aw), lgn[1]].filter(Boolean).join(" "), "scoreatlas.org/?m=" + c.id + "&k=x"];
-  let out = ""; const os = od ? "💹 Oranlar 1: " + od[0] + " | X: " + od[1] + " | 2: " + od[2] : ""; for (const v of [[xg, "", oo], ["", oo], [xg, "", os], ["", os], [xg], []]) { out = head.concat(v.filter((z, i, a) => z || (i < a.length - 1 && a[i + 1]))).concat(tail).join("\n").replace(/\n{3,}/g, "\n\n"); if (out.length <= 280) break; }
+  // Duidelijk en leesbaar: favoriet + één skor tahmini bovenaan, daarna kansen, vorm en oranlar
+  const fm = R => { const z = (R || []).slice(0, 5); let w = 0, d = 0, l = 0; for (const r of z) { if (r[0] > r[1]) w++; else if (r[0] === r[1]) d++; else l++; } return w + "G " + d + "B " + l + "M"; };
+  const FN = f === "1" ? H : Aw, sk = P.top[0];
+  const L1 = ["🎯 Maç Analizi | " + lgn[0], H + " – " + Aw + " · " + tk, "", "👉 Favori: " + FN + " (%" + fp + ")", "📌 Skor tahmini: " + H + " " + sk + " " + Aw];
+  const L2 = ["", "Kazanma ihtimali:", H + " %" + pc(P.p1) + " · Beraberlik %" + pc(P.px) + " · " + Aw + " %" + pc(P.p2)];
+  const L3 = ["", "Son 5 maç:", H + ": " + fm(x.h[3]), Aw + ": " + fm(x.a[3])];
+  const L4 = od ? ["", "💹 " + H + " " + od[0] + " | Beraberlik " + od[1] + " | " + Aw + " " + od[2]] : [];
+  const tail = ["", [xMT(H, Aw), lgn[1]].filter(Boolean).join(" "), "scoreatlas.org/?m=" + c.id + "&k=x"];
+  let out = ""; for (const v of [[L2, L3, L4], [L2, L4], [L3, L4], [L4], []]) { out = L1.concat(...v, tail).join("\n"); if (out.length <= 280) break; }
   if (out.length > 280) { S.m.push({ id: c.id, skip: 1 }); await ffKv(env, "xanl", S); return; }
-  try { await xPost(env, out); S.n++; S.m.push({ id: c.id, h: H, a: Aw, f, fp, top: P.top }); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anl " + String(e.message).slice(0, 160) }); S.m.push({ id: c.id, skip: 1, h: H, a: Aw, f, fp, top: P.top }); }
+  try { await xPost(env, out); S.n++; S.m.push({ id: c.id, h: H, a: Aw, f, fp, top: [sk] }); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anl " + String(e.message).slice(0, 160) }); S.m.push({ id: c.id, skip: 1, h: H, a: Aw, f, fp, top: P.top }); }
   await ffKv(env, "xanl", S);
 }
 async function xPre(env) {
