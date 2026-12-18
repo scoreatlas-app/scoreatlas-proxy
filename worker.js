@@ -1226,15 +1226,18 @@ async function xQuote(env) {
   const day = new Date(now + 3 * 36e5).toISOString().slice(0, 10), yd = new Date(now + 3 * 36e5 - 864e5).toISOString().slice(0, 10);
   let L = []; for (const d of [day, yd]) { try { L = L.concat((await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 300)) || []); } catch (e) {} }
   for (const k of Object.keys(Q.m)) if (now - (Q.m[k].t0 || now) > 864e5) delete Q.m[k];
-  for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 4 * 36e5) continue;
+  for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + (f.fixture.id === 1584507 ? 7 : 4) * 36e5) continue;
     for (const [tid, cn, cre, tag] of XQCL) { if (f.teams.home.id !== tid && f.teams.away.id !== tid) continue;
-      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (k === "1584507-611" && !s.r1) { s.r1 = 1; s.n = 0; delete s.since; } // eenmalig: Emre-uitspraken KASvFB alsnog ophalen
+      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (k === "1584507-611" && !s.r2) { s.r2 = 1; s.n = 0; delete s.since; } // eenmalig: Emre-uitspraken KASvFB alsnog ophalen
       if (s.n >= 12) continue; if (!(await xBudget(env, "r", XMAXR))) continue; s.n++;
       let coach = "", PL = []; try { const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid); coach = (u && u.coach && u.coach.name) || "";
         PL = [...((u && u.startXI) || []), ...((u && u.substitutes) || [])].map(x => x.player && x.player.name).filter(Boolean).map(n => ({ n, sn: n.split(/\s+/).pop().replace(/[^A-Za-zÇĞİÖŞÜçğıöşüéèáíóúñ'’-]/g, "") })).filter(x => x.sn.length > 3); } catch (e) {}
       const query = "(" + XQSRC.map(x => "from:" + x).join(" OR ") + ") " + cn + " -is:retweet -is:reply";
-      let J = null; try { const at = await xToken(env), P = new URLSearchParams({ query, max_results: "10", "tweet.fields": "created_at,note_tweet", start_time: new Date(end).toISOString() }); if (s.since) { P.set("since_id", s.since); P.delete("start_time"); }
-        const r = await fetch("https://api.x.com/2/tweets/search/recent?" + P, { headers: { authorization: "Bearer " + at } }); J = await r.json().catch(() => ({})); if (!r.ok) { await ffKv(env, "xerr", { t: now, e: "q2 search " + r.status + " " + JSON.stringify(J).slice(0, 160) }); continue; } } catch (e) { continue; }
+      let J = null; try { const at = await xToken(env), P = new URLSearchParams({ query, max_results: "25", "tweet.fields": "created_at,note_tweet", start_time: new Date(end).toISOString() }); if (s.since) { P.set("since_id", s.since); P.delete("start_time"); }
+        // 18-12-2026: meerdere pagina's (anders zag de bot alleen de 10 nieuwste tweets en miste hij de trainersuitspraken)
+        let ok = true; for (let pg = 0; pg < 3; pg++) { const r = await fetch("https://api.x.com/2/tweets/search/recent?" + P, { headers: { authorization: "Bearer " + at } }); const j = await r.json().catch(() => ({})); if (!r.ok) { await ffKv(env, "xerr", { t: now, e: "q2 search " + r.status + " " + JSON.stringify(j).slice(0, 160) }); ok = false; break; }
+          if (!J) J = { data: [], meta: j.meta || {} }; J.data = J.data.concat(j.data || []); const nt = j.meta && j.meta.next_token; if (!nt) break; P.set("next_token", nt); }
+        if (!ok && !J) continue; } catch (e) { continue; }
       if (J.meta && J.meta.newest_id) s.since = J.meta.newest_id;
       // citaten per spreker verzamelen: "c" = trainer/assistent/voorzitter, "p:Achternaam" = speler van deze club (uit de opstelling)
       s.b = s.b || {}; const nq = t => t.toLocaleLowerCase("tr").replace(/[^a-zçğıöşü0-9]/g, "").slice(0, 40);
