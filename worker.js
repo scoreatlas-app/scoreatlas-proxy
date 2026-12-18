@@ -925,6 +925,8 @@ function anlRowsW(L10, t) { const C = {}; for (const f of L10) { const lg = f.le
   const R = L10.filter(f => PREF.includes(f.fixture.status.short) && f.goals && f.goals.home != null).sort((x, y) => (y.fixture.timestamp || 0) - (x.fixture.timestamp || 0)).slice(0, 10).map(f => { const hm = f.teams.home.id == t, ht = (f.score && f.score.halftime) || {}; return [hm ? f.goals.home : f.goals.away, hm ? f.goals.away : f.goals.home, ht.home == null ? -1 : (hm ? ht.home : ht.away), ht.away == null ? -1 : (hm ? ht.away : ht.home), hm ? 1 : 0]; });
   return { R, DL: b ? [b[1], b[2], b[3]] : null }; }
 // Bülten-dekking: alle competities met odds-bülten (breder dan PREL), 2 wedstrijden per ronde, alleen 2 lichte API-verzoeken per wedstrijd
+// Geen enkele gok-/oddsinhoud in tweets (wens eigenaar, 18-12-2026): geen oranlar, geen analyses/voorspellingen
+const XNOBET = true;
 async function anlWarm(env) {
   const st = (await ffKv(env, "anlw")) || { q: [], t: 0 }, now = Date.now();
   if (!st.q.length && now - st.t > 30 * 6e4) { st.t = now; const A = await anlGet(env), ids = [];
@@ -981,7 +983,7 @@ async function xOdds(env, fid) { try { const r = ((await capi(env, "/odds?fixtur
   const g = k => (v.find(x => x.value === k) || {}).odd; const o = [g("Home"), g("Draw"), g("Away")]; return o.every(Boolean) ? o : null; } catch (e) { return null; } }
 // Oranlar vooraf ophalen in de opwarm-ronde (eigen verzoek-limiet), zodat tweets maar één opslag-lezing nodig hebben
 const ODL = new Set([203, 204, 206, 2, 3, 848, 39, 140, 135, 61, 78]);
-async function oddsWarm(env) { for (const off of [0, 1]) { const d = new Date(Date.now() + 3 * 36e5 + off * 864e5).toISOString().slice(0, 10), k = "od:" + d, M = (await ffKv(env, k)) || {};
+async function oddsWarm(env) { if (XNOBET) return; for (const off of [0, 1]) { const d = new Date(Date.now() + 3 * 36e5 + off * 864e5).toISOString().slice(0, 10), k = "od:" + d, M = (await ffKv(env, k)) || {};
   let L = []; try { L = (await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Istanbul", 900)) || []; } catch (e) { continue; }
   const todo = L.filter(f => ODL.has(f.league.id) && f.fixture.status.short === "NS" && !(f.fixture.id in M)).slice(0, 4); if (!todo.length) continue;
   for (const f of todo) { M[f.fixture.id] = (await xOdds(env, f.fixture.id)) || 0; }
@@ -1032,6 +1034,7 @@ async function xNLB(env) {
   try { await xPost(env, tx); } catch (e) { await ffKv(env, "xerr", { t: now, e: "nlb " + String(e.message).slice(0, 160) }); }
 }
 async function xAnlNL(env) {
+  if (XNOBET) return; // 18-12-2026: geen voorspellingen/analyses meer tweeten
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), nlT = new Date(now + 1 * 36e5), day = nlT.toISOString().slice(0, 10), hr = nlT.getUTCHours() + nlT.getUTCMinutes() / 60, pc = v => Math.round(v * 100);
   const S = (await ffKv(env, "xanlnl")) || { d: "", n: 0, t: 0, m: [], r: "" }; if (now - (S.t || 0) < 10 * 6e4) return; S.t = now;
@@ -1063,6 +1066,7 @@ async function xAnlNL(env) {
   await ffKv(env, "xanlnl", S);
 }
 async function xAnl(env) {
+  if (XNOBET) return; // 18-12-2026: geen voorspellingen/analyses meer tweeten
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), tr = new Date(now + 3 * 36e5), day = tr.toISOString().slice(0, 10), hr = tr.getUTCHours() + tr.getUTCMinutes() / 60;
   const S = (await ffKv(env, "xanl")) || { d: "", n: 0, t: 0, m: [], r: "" }; if (now - (S.t || 0) < 10 * 6e4) return; S.t = now;
@@ -1148,7 +1152,7 @@ async function xPre(env) {
     const row = tid => { for (const g of st) for (const r of g) if (r.team.id === tid) return r; return null; }, rh = row(H.id), ra = row(A.id);
     let h2h = []; try { h2h = ((await apiJ("/fixtures/headtohead?h2h=" + H.id + "-" + A.id + "&last=5", env)) || []).filter(x => /^(FT|AET|PEN)$/.test(x.fixture.status.short)); } catch (e) {}
     const tk = new Date(ko + 3 * 36e5).toISOString().slice(11, 16), P = ["🔜 Maç önü | " + lg[0], H.name + " - " + A.name, "🕗 " + tk];
-    { const od = (await oddsGet(env, id, f.fixture.timestamp)) || (await xOdds(env, id)); if (od) P.push("", "💹 Oranlar", H.name + ": " + od[0] + " | Beraberlik: " + od[1] + " | " + A.name + ": " + od[2]); }
+    if (!XNOBET) { const od = (await oddsGet(env, id, f.fixture.timestamp)) || (await xOdds(env, id)); if (od) P.push("", "💹 Oranlar", H.name + ": " + od[0] + " | Beraberlik: " + od[1] + " | " + A.name + ": " + od[2]); }
     if (rh && ra) P.push("", "📊 Sıralama", H.name + ": " + rh.rank + ". (" + rh.points + " puan)", A.name + ": " + ra.rank + ". (" + ra.points + " puan)");
     const fm = r => String((r && r.form) || "").slice(-5).split("").map(GBM).join(" ");
     if (rh && ra && rh.form && ra.form) P.push("", "📈 Son 5 maç", H.name + ": " + fm(rh), A.name + ": " + fm(ra));
