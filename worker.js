@@ -1934,6 +1934,23 @@ export default {
       if (r) ctx.waitUntil(caches.default.put(rk, new Response(JSON.stringify(r), { headers: { "Cache-Control": "public, max-age=3600" } })));
       return new Response(JSON.stringify(r || {}), { headers: { ...H, "Cache-Control": "private, max-age=" + (r ? 1800 : 60) } });
     }
+    if (u.pathname === "/oyun/score" || u.pathname === "/oyun/top") {
+      // Günün Futbolcusu: dagelijkse ranglijst (naam + aantal pogingen + tijd). Uitslag wordt gecontroleerd met oyun.json.
+      const H = { ...cors, "content-type": "application/json" }, today = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10), DO = env.CHAT && env.CHAT.get(env.CHAT.idFromName("__oyun"));
+      if (!DO) return new Response("{}", { headers: H });
+      if (u.pathname === "/oyun/top") { const d = /^\d{4}-\d\d-\d\d$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : today, me = (u.searchParams.get("me") || "").replace(/[^a-f0-9]/g, "").slice(0, 24);
+        const r = await DO.fetch("https://chat/oy-top?d=" + d + "&me=" + me); return new Response(await r.text(), { headers: { ...H, "Cache-Control": "no-store" } }); }
+      if (req.method !== "POST") return new Response("{}", { headers: H });
+      let b = {}; try { b = JSON.parse((await req.text()).slice(0, 800)); } catch (e) {}
+      const id = String(b.id || "").replace(/[^a-f0-9]/g, "").slice(0, 24), n = String(b.n || "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 18), g = Array.isArray(b.g) ? b.g.map(Number).slice(0, 7) : [], ms = Math.max(0, Math.min(864e5, +b.ms || 0));
+      if (b.d !== today || id.length < 12 || n.length < 2 || !g.length || g.length > 6 || new Set(g).size !== g.length) return new Response('{"e":"bad"}', { headers: H });
+      if (/(^|\s)(amk|aq|amq|oç|oc)(\s|$)|orospu|siktir|sikerim|sikik|yarrak|yarak|amcık|amcik|ibne|göt|pezevenk|kahpe|piç|pic kurusu/i.test(n)) return new Response('{"e":"name"}', { headers: H });
+      const J = await (await fetch("https://scoreatlas.org/oyun.json", { cf: { cacheTtl: 600, cacheEverything: true } })).json(), ids = new Set(J.pl.map(p => p[0]));
+      if (!g.every(x => ids.has(x))) return new Response('{"e":"bad"}', { headers: H });
+      const N = Math.max(1, Math.round((Date.parse(today) - Date.parse(J.start)) / 864e5) + 1), ans = J.pool[(N - 1) % J.pool.length], w = g[g.length - 1] === ans && g.indexOf(ans) === g.length - 1;
+      if (!w && g.length < 6) return new Response('{"e":"bad"}', { headers: H });
+      const r = await DO.fetch("https://chat/oy-add", { method: "POST", body: JSON.stringify({ d: today, id, n, s: w ? g.length : 7, ms }) }); return new Response(await r.text(), { headers: H });
+    }
     if (u.pathname === "/src") {
       // Ziyaretçi kaynağı: elk apparaat telt 1x per dag (de site stuurt alleen een korte code, geen persoonsgegevens)
       const H = { ...cors, "content-type": "application/json" };
@@ -2223,6 +2240,13 @@ export class Chat {
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
     if (u.pathname === "/src-fix") { const k = u.searchParams.get("k") || "", d = u.searchParams.get("d") || "", n = Math.min(100, +u.searchParams.get("n") || 0), once = "once:" + (u.searchParams.get("once") || ""); if (await this.s.storage.get(once)) return J({ skip: 1 }); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = Math.max(0, (o[k] || 0) - n); if (!o[k]) delete o[k]; await this.s.storage.put("d:" + d, o); await this.s.storage.put(once, 1); return J({ ok: 1, o }); }
+    if (u.pathname === "/oy-add") { const b = JSON.parse(await req.text()), k = "oy:" + b.d, L = (await this.s.storage.get(k)) || [];
+      if (!L.find(x => x.id === b.id) && L.length < 20000) { L.push({ id: b.id, n: b.n, s: b.s, ms: b.ms, t: Date.now() }); await this.s.storage.put(k, L); }
+      const S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms); return J({ ok: 1, r: S.findIndex(x => x.id === b.id) + 1, c: L.length }); }
+    if (u.pathname === "/oy-top") { const d = u.searchParams.get("d"), me = u.searchParams.get("me") || "", L = (await this.s.storage.get("oy:" + d)) || [], S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms);
+      const y = new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10), Y = (await this.s.storage.get("oy:" + y)) || [], ch = Y.filter(x => x.s < 7).sort((x, z) => x.s - z.s || x.ms - z.ms)[0];
+      const ri = me ? S.findIndex(x => x.id === me) : -1, R = (x, i) => ({ r: i + 1, n: x.n, s: x.s, ms: x.ms, me: x.id === me ? 1 : 0 });
+      return J({ d, c: S.length, w: S.filter(x => x.s < 7).length, top: S.slice(0, 100).map(R), mine: ri >= 100 ? R(S[ri], ri) : null, champ: ch ? { n: ch.n, s: ch.s, ms: ch.ms } : null }); }
     if (u.pathname === "/src-add") { const k = u.searchParams.get("s") || "", d = new Date().toISOString().slice(0, 10); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = (o[k] || 0) + 1; await this.s.storage.put("d:" + d, o); return J({ ok: 1 }); }
     if (u.pathname === "/nws-add") { const d = new Date().toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k of (u.searchParams.get("k") || "").split(",")) { if (!/^(pg|mo|dq|dm|dl|[vr]:[0-9a-f-]{8})$/.test(k) || (!(k in o) && Object.keys(o).length >= 500)) continue; o[k] = (o[k] || 0) + 1; } await this.s.storage.put("n:" + d, o); return J({ ok: 1 }); }
     if (u.pathname === "/nws-get") { const n = Math.min(90, Math.max(1, +u.searchParams.get("d") || 1)), out = {}; for (let i = 0; i < n; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k in o) out[k] = (out[k] || 0) + o[k]; } return J({ n, s: out }); }
