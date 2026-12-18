@@ -869,11 +869,13 @@ const XQSRC = ["beINSPORTS_TR", "trtspor", "aspor", "ntvspor", "fanatikcomtr", "
 const XQCL = [[611, "Fenerbahçe", "Fenerbah[çc]e", "#Fenerbahçe"], [645, "Galatasaray", "Galatasaray", "#Galatasaray"], [549, "Beşiktaş", "Be[şs]ikta[şs]", "#Beşiktaş"], [998, "Trabzonspor", "Trabzonspor", "#Trabzonspor"]];
 const XQROLE = "(Teknik Direktörü|teknik direktörü|Yardımcı Antrenörü|yardımcı antrenörü|Yardımcı Antrenör|Başkanı|başkanı)";
 function xqParse(tx, cre, coach) {
-  tx = String(tx || "").replace(/https?:\/\/\S+/g, "").replace(/[#@]\S+/g, "").replace(/\s+\n/g, "\n").trim();
+  tx = String(tx || "").normalize("NFC").replace(/https?:\/\/\S+/g, "").replace(/[#@]\S+/g, "").replace(/\s+\n/g, "\n").trim();
   const nm = "([A-ZÇĞİÖŞÜ][a-zçğıöşü]+(?:\\s+[A-ZÇĞİÖŞÜ][a-zçğıöşü]+){0,2})";
   let who = "", role = ""; const m = new RegExp("(?:" + cre + ")(?:['’](?:n[iı]n|un|ün|in|ın|de|da|te|ta))?\\s+" + XQROLE + "\\s+" + nm).exec(tx);
   if (m) { role = /Yardımcı/i.test(m[1]) ? "Yardımcı Antrenör" : /Başkan/i.test(m[1]) ? "Başkan" : "Teknik Direktör"; who = m[2]; }
-  else if (coach) { const sn = coach.split(/\s+/).pop(); const c = new RegExp("(" + "[A-ZÇĞİÖŞÜ][a-zçğıöşü]+\\s+)?" + sn.replace(/[.*+?^${}()|[\]\\]/g, "") + "\\b").exec(tx); if (c && sn.length > 2) { who = c[0].trim(); role = "Teknik Direktör"; } }
+  else if (coach) { // 18-12-2026: hoofdletters/accenten maakten dat trainersuitspraken (bv. "EMRE BELÖZOĞLU") gemist werden
+    const sn = coach.normalize("NFC").split(/\s+/).pop(); const c = new RegExp("([A-ZÇĞİÖŞÜa-zçğıöşü]+\\s+)?" + sn.replace(/[.*+?^${}()|[\]\\]/g, "") + "(?![a-zçğıöşü])", "iu").exec(tx);
+    if (c && sn.length > 2) { const tc = w => w.charAt(0).toLocaleUpperCase("tr") + w.slice(1).toLocaleLowerCase("tr"); let ws = c[0].trim().split(/\s+/); if (ws.length > 1 && !/^[A-ZÇĞİÖŞÜ]/.test(ws[0])) ws = ws.slice(1); who = ws.map(w => w === w.toLocaleUpperCase("tr") || w === w.toLocaleLowerCase("tr") ? tc(w) : w).join(" "); role = "Teknik Direktör"; } }
   if (!who) return null;
   let qs = [...tx.matchAll(/[“"]([^“”"]{30,500})[”"]/g)].map(x => x[1].trim());
   if (!qs.length) { const c = new RegExp(who.split(/\s+/).pop() + "[^:\\n]{0,40}:\\s*([\\s\\S]{40,500})").exec(tx); if (c) qs = [c[1].trim()]; }
@@ -1226,7 +1228,8 @@ async function xQuote(env) {
   for (const k of Object.keys(Q.m)) if (now - (Q.m[k].t0 || now) > 864e5) delete Q.m[k];
   for (const f of L) { if (!/^(FT|AET|PEN)$/.test(f.fixture.status.short)) continue; const end = (f.fixture.timestamp + (f.fixture.status.short === "FT" ? 112 : 150) * 60) * 1000; if (now < end + 10 * 6e4 || now > end + 4 * 36e5) continue;
     for (const [tid, cn, cre, tag] of XQCL) { if (f.teams.home.id !== tid && f.teams.away.id !== tid) continue;
-      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (s.n >= 12) continue; if (!(await xBudget(env, "r", XMAXR))) continue; s.n++;
+      const k = f.fixture.id + "-" + tid, s = Q.m[k] = Q.m[k] || { n: 0, t0: now }; if (k === "1584507-611" && !s.r1) { s.r1 = 1; s.n = 0; delete s.since; } // eenmalig: Emre-uitspraken KASvFB alsnog ophalen
+      if (s.n >= 12) continue; if (!(await xBudget(env, "r", XMAXR))) continue; s.n++;
       let coach = "", PL = []; try { const U = await capi(env, "/fixtures/lineups?fixture=" + f.fixture.id, 86400); const u = (U || []).find(x => x.team && x.team.id === tid); coach = (u && u.coach && u.coach.name) || "";
         PL = [...((u && u.startXI) || []), ...((u && u.substitutes) || [])].map(x => x.player && x.player.name).filter(Boolean).map(n => ({ n, sn: n.split(/\s+/).pop().replace(/[^A-Za-zÇĞİÖŞÜçğıöşüéèáíóúñ'’-]/g, "") })).filter(x => x.sn.length > 3); } catch (e) {}
       const query = "(" + XQSRC.map(x => "from:" + x).join(" OR ") + ") " + cn + " -is:retweet -is:reply";
@@ -1238,10 +1241,12 @@ async function xQuote(env) {
       const add = (key, who, role, q) => { const B = s.b[key] = s.b[key] || { who, role, qs: [], f1: now }; if (who.length > B.who.length) B.who = who;
         for (const part of q.split(/(?<=[.!?…])\s+(?=[A-ZÇĞİÖŞÜ"“])/).reduce((a, x) => { if (a.length && (a[a.length - 1] + " " + x).length < 260) a[a.length - 1] += " " + x; else a.push(x); return a; }, [])) {
           const k2 = nq(part); if (part.length < 35 || B.qs.some(z => nq(z) === k2 || nq(z).includes(k2) || k2.includes(nq(z)))) continue; B.qs.push(part.trim()); } };
-      for (const tw of J.data || []) { const tx = (tw.note_tweet && tw.note_tweet.text) || tw.text || ""; const r = xqParse(tx, cre, coach); if (r) { add("c", r.who, r.role, r.q); continue; }
+      for (const tw of J.data || []) { const tx = (tw.note_tweet && tw.note_tweet.text) || tw.text || ""; const r = xqParse(tx, cre, coach); if (r) { const sn = String(r.who || "").split(/\s+/).pop().toLocaleLowerCase("tr"); if (!(sn.length > 3 && r.q.toLocaleLowerCase("tr").includes(sn))) add("c", r.who, r.role, r.q); continue; }
         const clean = tx.replace(/https?:\/\/\S+/g, "").replace(/[#@]\S+/g, ""); const qs = [...clean.matchAll(/[“"]([^“”"]{30,500})[”"]/g)].map(x => x[1]);
-        for (const pl of PL) { const m = new RegExp("(?:([A-ZÇĞİÖŞÜ][a-zçğıöşü'’]+)\\s+)?" + pl.sn.replace(/[.*+?^${}()|[\]\\]/g, "") + "(?=[\\s:,'’])").exec(clean); if (!m) continue;
-          let q = qs.sort((x, y) => y.length - x.length)[0]; if (!q) { const c = new RegExp(pl.sn + "\\s*:\\s*([\\s\\S]{40,500})").exec(clean); q = c && c[1]; } if (!q) continue;
+        for (const pl of PL) { const esn = pl.sn.replace(/[.*+?^${}()|[\]\\]/g, ""), m = new RegExp("(?:([A-ZÇĞİÖŞÜ][a-zçğıöşü'’]+)\\s+)?" + esn + "(?=[\\s:,'’])").exec(clean); if (!m) continue;
+          // 18-12-2026: alleen als de speler zelf de spreker is ("Naam: ..." of "Naam ... konuştu/dedi" vóór het citaat); een citaat óver de speler (bv. van de trainer) nooit aan hem toeschrijven
+          const qi = clean.search(/[“"]/), pre = qi >= 0 ? clean.slice(0, qi) : clean, spk = new RegExp(esn + "\\s*[:：]|" + esn + "[^.“\"]{0,80}(konuştu|dedi|ifadelerini|açıklama|sözleri|değerlendirdi|anlattı)", "i").test(pre); if (!spk) continue;
+          let q = qs.sort((x, y) => y.length - x.length)[0]; if (!q) { const c = new RegExp(esn + "\\s*:\\s*([\\s\\S]{40,500})").exec(clean); q = c && c[1]; } if (!q || q.toLocaleLowerCase("tr").includes(pl.sn.toLocaleLowerCase("tr"))) continue;
           add("p:" + pl.sn, m[1] ? m[1] + " " + pl.sn : pl.n, "Futbolcu", q); break; } }
       s.pd = s.pd || {}; const H = f.teams.home.name, A = f.teams.away.name, sc = H + " " + f.goals.home + "-" + f.goals.away + " " + A, lg = (XLG[f.league.id] || [])[1] || "", tags = [xMT(H, A), tag, lg].filter(Boolean).join(" "), link = "https://scoreatlas.org/?m=" + f.fixture.id + "&k=x";
       for (const [bk, B] of Object.entries(s.b)) { if (s.pd[bk] || !B.qs.length) continue; const isC = bk === "c", target = 5;
