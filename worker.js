@@ -1646,8 +1646,8 @@ async function gfxData(env, t, d) {
   return { t, d, groups, n: F.length, lo };
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
-const COL = [[203, "Süper Lig"], [88, "Eredivisie"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
-const COV = 3, COCALLS = 16; // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+const COL = [[88, "Eredivisie"], [203, "Süper Lig"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
+const COV = 4, COCALLS = 16; // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 async function coFx(env, team, season) {
   const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
   if (hit) { try { return await hit.json(); } catch (e) {} }
@@ -1656,14 +1656,39 @@ async function coFx(env, team, season) {
   await c.put(key, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (old ? 2592000 : 43200) } }));
   return L;
 }
+// API-Football heeft soms dubbele trainersprofielen (bv. "R. Meijer" met NEC-verleden en een nieuw "Rogier Meijer" met alleen Sparta).
+// Profielen met dezelfde achternaam + voorletter (en geen tegenstrijdige nationaliteit) samenvoegen tot één loopbaan.
+const coNz = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ı/g, "i").trim();
+const coKey = n => { const t = coNz(n).replace(/\./g, ". ").split(/\s+/).filter(Boolean); if (t.length < 2) return null; const f = t[0].replace(/\.$/, ""); return { i: f[0], f: f.length > 1 ? f : "", l: t[t.length - 1] }; };
+async function coMerge(env, c, tid) {
+  const k = coKey(c && c.name); if (!k || k.l.length < 3) return c;
+  let L = []; try { L = await capi(env, "/coachs?search=" + encodeURIComponent(k.l), 604800); } catch (e) { return c; }
+  if (tid) { try { L = L.concat((await capi(env, "/coachs?team=" + tid, 604800)) || []); } catch (e) {} } // de clublijst kent soms een andere (juiste) startdatum
+  const same = x => { const q = coKey(x.name); return q && q.l === k.l && q.i === k.i && (!q.f || !k.f || q.f === k.f) && (!x.nationality || !c.nationality || x.nationality === c.nationality); };
+  const O = (L || []).filter(x => same(x) && x !== c); if (!O.length) return c;
+  const seen = new Set(), car = [];
+  for (const x of [c, ...O]) for (const j of x.career || []) { const kk = (j.team && j.team.id) + "|" + (j.start || ""); if (!seen.has(kk)) { seen.add(kk); car.push(j); } }
+  // huidige club: één periode, vanaf de vroegste open startdatum (onzinperiodes met einde vóór start tellen als open)
+  if (tid) { const T = car.filter(j => j.team && j.team.id === tid && j.start), op = T.filter(j => !j.end || j.end <= j.start); if (op.length) { const st0 = op.map(j => j.start).sort()[0], keep = { ...op[0], start: st0, end: null }; for (let i = car.length - 1; i >= 0; i--) if (car[i].team && car[i].team.id === tid && (!car[i].end || car[i].end <= car[i].start || car[i].end > st0)) car.splice(i, 1); car.push(keep); } }
+  // open periodes afsluiten zodra er later een nieuwe club begint (anders telt bv. NEC na zijn vertrek nog mee)
+  car.sort((a, b) => String(a.start || "").localeCompare(String(b.start || "")));
+  for (let i = 0; i < car.length; i++) if (!car[i].end) { const nx = car.slice(i + 1).find(j => j.start && j.start > (car[i].start || "") && !(j.team && car[i].team && j.team.id === car[i].team.id) && !/U\d\d|Jong /i.test((j.team && j.team.name) || "")); if (nx) car[i] = { ...car[i], end: nx.start }; }
+  return { ...c, career: car, nationality: c.nationality || (O.find(x => x.nationality) || {}).nationality || "", photo: c.photo || (O.find(x => x.photo) || {}).photo || "" };
+}
 async function coTeam(env, tid) {
   const lc = await luCoach(env, tid); // trainer uit de laatste opstelling gaat voor
   const cs = lc ? await capi(env, "/coachs?id=" + lc, 86400) : await apiJ("/coachs?team=" + tid, env);
-  let best = lc && cs[0] ? coFix(cs[0], tid) : null, bs = best ? "9999" : "";
+  let best = lc && cs[0] ? coFix(await coMerge(env, cs[0], tid), tid) : null, bs = best ? "9999" : "";
   for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) for (const c of cs) for (const k of c.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) { best = c; bs = k.start || ""; }
   if (!best) return null;
+  if (bs !== "9999") best = await coMerge(env, best, tid);
   if (bs === "9999") { bs = ""; for (const k of best.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) bs = k.start || ""; if (!bs) for (const k of best.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) bs = k.start || ""; } // trainer via opstelling: echte startdatum bij deze club
+  // vorige clubs: einddatum corrigeren met de startdatum van de opvolger bij die club (API mist vaak de einddatum)
+  { const C2 = []; for (const k of best.career || []) { if (!k.team || !k.team.id || k.team.id === tid || !k.start) { C2.push(k); continue; }
+      let cut = null; try { const O = await capi(env, "/coachs?team=" + k.team.id, 604800); for (const x of O || []) { if (x.id === best.id || coKey(x.name) && coKey(best.name) && coKey(x.name).l === coKey(best.name).l) continue; for (const j of x.career || []) if (j.team && j.team.id === k.team.id && j.start && j.start > k.start && (!cut || j.start < cut)) cut = j.start; } } catch (e) {}
+      C2.push(cut && (!k.end || k.end > cut) ? { ...k, end: cut } : k); }
+    best = { ...best, career: C2 }; }
   const now = Date.now() / 1000, car = (best.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start) / 1000, e: k.end ? Date.parse(k.end) / 1000 + 86400 : now })).filter(k => !isNaN(k.s)).sort((a, b) => b.s - a.s);
   const M = [], seen = new Set(); let calls = 0, err = 0;
   for (const k of car) {
