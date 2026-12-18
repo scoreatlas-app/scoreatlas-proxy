@@ -1943,12 +1943,12 @@ export default {
       if (req.method !== "POST") return new Response("{}", { headers: H });
       let b = {}; try { b = JSON.parse((await req.text()).slice(0, 800)); } catch (e) {}
       const id = String(b.id || "").replace(/[^a-f0-9]/g, "").slice(0, 24), n = String(b.n || "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 18), g = Array.isArray(b.g) ? b.g.map(Number).slice(0, 7) : [], ms = Math.max(0, Math.min(864e5, +b.ms || 0));
-      if (b.d !== today || id.length < 12 || n.length < 2 || !g.length || g.length > 6 || new Set(g).size !== g.length) return new Response('{"e":"bad"}', { headers: H });
+      if (b.d !== today || id.length < 12 || n.length < 2 || !g.length || g.length > 3 || new Set(g).size !== g.length) return new Response('{"e":"bad"}', { headers: H });
       if (/(^|\s)(amk|aq|amq|oç|oc)(\s|$)|orospu|siktir|sikerim|sikik|yarrak|yarak|amcık|amcik|ibne|göt|pezevenk|kahpe|piç|pic kurusu/i.test(n)) return new Response('{"e":"name"}', { headers: H });
       const J = await (await fetch("https://scoreatlas.org/oyun.json", { cf: { cacheTtl: 600, cacheEverything: true } })).json(), ids = new Set(J.pl.map(p => p[0]));
       if (!g.every(x => ids.has(x))) return new Response('{"e":"bad"}', { headers: H });
       const N = Math.max(1, Math.round((Date.parse(today) - Date.parse(J.start)) / 864e5) + 1), ans = J.pool[(N - 1) % J.pool.length], w = g[g.length - 1] === ans && g.indexOf(ans) === g.length - 1;
-      if (!w && g.length < 6) return new Response('{"e":"bad"}', { headers: H });
+      if (!w && g.length < 3) return new Response('{"e":"bad"}', { headers: H });
       const r = await DO.fetch("https://chat/oy-add", { method: "POST", body: JSON.stringify({ d: today, id, n, s: w ? g.length : 7, ms }) }); return new Response(await r.text(), { headers: H });
     }
     if (u.pathname === "/src") {
@@ -2735,7 +2735,7 @@ async function loadOy(){$("oyl").innerHTML='<p class="n">Laden…</p>';try{const
 const fm=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 let h='<div class="sr"><div class="srh"><b>👥 Vandaag gespeeld</b><span style="font-size:20px;font-weight:900">'+t.c+'</span></div></div><div class="sr"><div class="srh"><b>✅ Speler gevonden</b><span>'+t.w+(t.c?' · '+Math.round(t.w/t.c*100)+'%':'')+'</span></div></div>';
 h+='<p class="n" style="margin-top:14px"><b>Laatste 14 dagen</b></p>'+D.map(x=>'<div class="sr"><div class="srh"><b>'+x.d.slice(8)+'-'+x.d.slice(5,7)+'</b><span>'+x.c+' spelers · '+x.w+' gevonden</span></div><div class="srb"><i style="width:'+Math.max(2,Math.round(x.c/M*100))+'%"></i></div></div>').join("");
-h+='<p class="n" style="margin-top:14px"><b>Ranglijst vandaag</b></p>'+((j.top||[]).map((x,i)=>'<div class="sr"><div class="srh"><b>'+(i+1)+'. '+esc(x.n)+'</b><span>'+(x.s<7?x.s+'/6':'X/6')+' · '+fm(x.ms)+'</span></div></div>').join("")||'<p class="n">Nog niemand vandaag.</p>');
+h+='<p class="n" style="margin-top:14px"><b>Ranglijst vandaag</b></p>'+((j.top||[]).map((x,i)=>'<div class="sr"><div class="srh"><b>'+(i+1)+'. '+esc(x.n)+'</b><span>'+(x.s<7?x.s+'/3':'X/3')+' · '+fm(x.ms)+'</span></div></div>').join("")||'<p class="n">Nog niemand vandaag.</p>');
 $("oyl").innerHTML=h}catch(e){$("oyl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 let NWD=1;
 async function loadNws(){$("nwsl").innerHTML='<p class="n">Laden…</p>';try{const j=await op({a:"nws",d:NWD}),S=j.s||{},g=k=>S[k]||0,pg=g("pg"),dT=g("dq")+g("dm")+g("dl");
