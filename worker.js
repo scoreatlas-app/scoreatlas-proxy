@@ -2553,6 +2553,7 @@ async function pushSend(sub, payload, env, ttl) {
   } catch (e) { return { ok: false, status: 0, err: String(e && e.message || e).slice(0, 80) }; }
 }
 // Doelpunt-controle (cron elke minuut): alleen als er abonnees zijn die iets volgen
+let NLBSET = null;
 async function pushJob(env) {
   if (!env.CHAT || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;
   const st = env.CHAT.get(env.CHAT.idFromName("__push"));
@@ -2598,6 +2599,12 @@ async function pushJob(env) {
     const mk = s => { const T = ptx2(s.l); const who = e ? ((e.player && e.player.name) || "") + " " + pmin(e) + (/own/i.test(e.detail || "") ? " (" + T.og + ")" : /penalty/i.test(e.detail || "") ? " (" + T.pen + ")" : "") + (e.assist && e.assist.name ? "  ·  🅰️ " + e.assist.name : "") : (f.fixture.status.elapsed || "") + "'";
       return { title: "⚽ " + T.goal + "! " + (gt ? gt.name : ""), body: pscore(f) + "\n👟 " + who + "\n🏆 " + f.league.name, icon: (gt && gt.logo) || "", tag: "g" + id + "-" + (h + a), url: "/?m=" + id }; };
     for (const s of act) if (((s.f || []).includes(id) && pmask(s, id, 8)) || (s.t || []).includes(hn) || (s.t || []).includes(an)) send.push([s, mk(s)]);
+    // Oranje-legioen: wie "@nlb" volgt krijgt een melding bij elke goal van een Nederlander in het buitenland
+    if (e && e.player && !/own/i.test(e.detail || "") && act.some(x => (x.t || []).includes("@nlb"))) {
+      if (!NLBSET || Date.now() - NLBSET.t > 36e5) { try { const j = await (await fetch("https://scoreatlas.org/spelers.json", { cf: { cacheTtl: 3600 } })).json(); NLBSET = { t: Date.now(), s: new Set((j.nlb || []).map(r => r[0])) }; } catch (x) { NLBSET = NLBSET || { t: Date.now(), s: new Set() }; } }
+      if (NLBSET.s.has(e.player.id)) { const nm = e.player.name || "", NT = { nl: "🧡 GOAL van " + nm + "!", tr: "🇳🇱 Hollandalı golcü: " + nm + "!", en: "🧡 Dutch goal: " + nm + "!", de: "🧡 Tor von " + nm + "!" };
+        for (const s of act) if ((s.t || []).includes("@nlb") && !send.some(z => z[0] === s && z[1].tag === "g" + id + "-" + (h + a))) send.push([s, { title: NT[s.l] || NT.nl, body: pscore(f) + "\n⏱️ " + pmin(e) + (e.assist && e.assist.name ? "  ·  🅰️ " + e.assist.name : "") + "\n🏆 " + f.league.name, icon: (gt && gt.logo) || "", tag: "g" + id + "-" + (h + a), url: "/nl-nederlanders-in-het-buitenland.html" }]); }
+    }
   }
   await st.fetch("https://chat/push-score", { method: "POST", body: JSON.stringify(now) });
   try { await pushEvents(env, st, fx, act, send); } catch (e) {}
