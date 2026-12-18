@@ -2231,6 +2231,7 @@ export default {
 };
 
 // ---- Live forum: one Durable Object per room (match id) ----
+const OYMIN = 20;
 export class Chat {
   constructor(state, env) { this.s = state; this.env = env; this.rl = new Map(); }
   async fetch(req) {
@@ -2243,14 +2244,16 @@ export class Chat {
     if (u.pathname === "/src-fix") { const k = u.searchParams.get("k") || "", d = u.searchParams.get("d") || "", n = Math.min(100, +u.searchParams.get("n") || 0), once = "once:" + (u.searchParams.get("once") || ""); if (await this.s.storage.get(once)) return J({ skip: 1 }); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = Math.max(0, (o[k] || 0) - n); if (!o[k]) delete o[k]; await this.s.storage.put("d:" + d, o); await this.s.storage.put(once, 1); return J({ ok: 1, o }); }
     if (u.pathname === "/oy-add") { const b = JSON.parse(await req.text()), k = "oy:" + b.d, L = (await this.s.storage.get(k)) || [];
       if (!L.find(x => x.id === b.id) && L.length < 20000) { L.push({ id: b.id, n: b.n, s: b.s, ms: b.ms, t: Date.now() }); await this.s.storage.put(k, L); }
-      const S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms); return J({ ok: 1, r: S.findIndex(x => x.id === b.id) + 1, c: L.length }); }
+      const S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms); return J(L.length >= OYMIN ? { ok: 1, r: S.findIndex(x => x.id === b.id) + 1, c: L.length } : { ok: 1 }); }
     if (u.pathname === "/oy-stats") { const days = [], t0 = Date.now() + 3 * 36e5; let top = [];
       for (let i = 0; i < 14; i++) { const d = new Date(t0 - i * 864e5).toISOString().slice(0, 10), L = (await this.s.storage.get("oy:" + d)) || []; days.push({ d, c: L.length, w: L.filter(x => x.s < 7).length }); if (!i) top = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms).slice(0, 200).map(x => ({ n: x.n, s: x.s, ms: x.ms })); }
       return J({ days, top }); }
     if (u.pathname === "/oy-top") { const d = u.searchParams.get("d"), me = u.searchParams.get("me") || "", L = (await this.s.storage.get("oy:" + d)) || [], S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms);
       const y = new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10), Y = (await this.s.storage.get("oy:" + y)) || [], ch = Y.filter(x => x.s < 7).sort((x, z) => x.s - z.s || x.ms - z.ms)[0];
       const ri = me ? S.findIndex(x => x.id === me) : -1, R = (x, i) => ({ r: i + 1, n: x.n, s: x.s, ms: x.ms, me: x.id === me ? 1 : 0 });
-      return J({ d, c: S.length, w: S.filter(x => x.s < 7).length, top: S.slice(0, 100).map(R), mine: ri >= 100 ? R(S[ri], ri) : null, champ: ch ? { n: ch.n, s: ch.s, ms: ch.ms } : null }); }
+      // Openbaar pas vanaf OYMIN spelers per dag (anders ziet een bezoeker hoe weinig mensen er spelen)
+      if (S.length < OYMIN) return J({ d, open: 0, champ: ch && Y.length >= OYMIN ? { n: ch.n, s: ch.s, ms: ch.ms } : null });
+      return J({ d, open: 1, c: S.length, w: S.filter(x => x.s < 7).length, top: S.slice(0, 100).map(R), mine: ri >= 100 ? R(S[ri], ri) : null, champ: ch && Y.length >= OYMIN ? { n: ch.n, s: ch.s, ms: ch.ms } : null }); }
     if (u.pathname === "/src-add") { const k = u.searchParams.get("s") || "", d = new Date().toISOString().slice(0, 10); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = (o[k] || 0) + 1; await this.s.storage.put("d:" + d, o); return J({ ok: 1 }); }
     if (u.pathname === "/nws-add") { const d = new Date().toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k of (u.searchParams.get("k") || "").split(",")) { if (!/^(pg|mo|dq|dm|dl|[vr]:[0-9a-f-]{8})$/.test(k) || (!(k in o) && Object.keys(o).length >= 500)) continue; o[k] = (o[k] || 0) + 1; } await this.s.storage.put("n:" + d, o); return J({ ok: 1 }); }
     if (u.pathname === "/nws-get") { const n = Math.min(90, Math.max(1, +u.searchParams.get("d") || 1)), out = {}; for (let i = 0; i < n; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10), o = (await this.s.storage.get("n:" + d)) || {}; for (const k in o) out[k] = (out[k] || 0) + o[k]; } return J({ n, s: out }); }
