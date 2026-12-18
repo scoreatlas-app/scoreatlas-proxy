@@ -375,6 +375,11 @@ async function xMedia(env, url) {
   const r = await fetch("https://api.x.com/2/media/upload", { method: "POST", headers: { authorization: "Bearer " + at }, body: fd });
   const j = await r.json().catch(() => ({})); const id = (j.data && j.data.id) || j.media_id_string; if (!r.ok || !id) throw new Error("media " + r.status + " " + JSON.stringify(j).slice(0, 200)); return String(id);
 }
+// GOL-afbeelding bij goaltweets: één upload per taal, media-id ca. 20 uur hergebruiken (X-tegoed sparen)
+async function xGolMedia(env, l) {
+  const M = (await ffKv(env, "xgolmid")) || {}, c = M[l]; if (c && c.id && Date.now() - c.t < 20 * 36e5) return c.id;
+  const id = await xMedia(env, "https://scoreatlas.org/img/gol/gol-" + l + ".jpg"); M[l] = { id, t: Date.now() }; await ffKv(env, "xgolmid", M); return id;
+}
 // Geplande tweets met afbeelding (op verzoek van de eigenaar). at = UTC-tijd.
 const XSCHED = [
   { k: "amgoz1812", at: Date.UTC(2026, 11, 18, 12, 0), img: "https://scoreatlas.org/img/news/amed-goztepe-1812.jpg", text: "🎯 Maç Analizi | Süper Lig\nAmed – Göztepe · 20:00\n\n👉 Favori: Amed (%46)\n📌 Skor tahmini: Amed 2-1 Göztepe\n\n🏠 Amed evinde 8 maçta 1 yenilgi\n✈️ Göztepe deplasmanda 4G 3B 1M\n🚑 Göztepe'de 4 sakat oyuncu\n\n💹 Amed 2.15 | Beraberlik 3.40 | Göztepe 3.00\n\n#AMEDvGOZ #SüperLig", fb: "🎯 Maç Analizi | Süper Lig\nAmed – Göztepe · 20:00\n\n👉 Favori: Amed (%46)\n📌 Skor tahmini: Amed 2-1 Göztepe\n\n🏠 Amed evinde 8 maçta 1 yenilgi\n✈️ Göztepe deplasmanda 4G 3B 1M\n🚑 Göztepe'de 4 sakat oyuncu\n\n💹 Amed 2.15 | Beraberlik 3.40 | Göztepe 3.00\n\n#AMEDvGOZ #SüperLig" },
@@ -1405,7 +1410,8 @@ async function xGoalStep(env) {
     const txt = (nlL ? "⚽ GOAL | " : "⚽ GOL | ") + sc.name + "\n" + (who ? (nlL ? who.replace(" (k.k.)", " (e.d.)") : who) + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
       + "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
     if (XLO[f.league.id] && !(await xLoOk(env))) { S[id] = o; ch = true; continue; } // lagere liga's (alleen de 6 grote clubs komen hier): maker na 15 min nog onbekend → toch tweeten met minuut
-    try { await xPost(env, txt.slice(0, 280)); sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
+    let gm = null; try { gm = await xGolMedia(env, nlL ? "nl" : "tr"); } catch (e) {}
+    try { try { await xPost(env, txt.slice(0, 280), null, gm ? [gm] : null); } catch (e) { if (!gm) throw e; await ffKv(env, "xgolmid", {}); await xPost(env, txt.slice(0, 280)); } sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
   }
   for (const k of Object.keys(S)) if (!seen[k]) { delete S[k]; ch = true; } // afgelopen wedstrijden opruimen
   if (ch) await ffKv(env, "xg", S);
