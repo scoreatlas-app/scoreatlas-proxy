@@ -1651,11 +1651,16 @@ async function gfxData(env, t, d) {
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[88, "Eredivisie"], [203, "Süper Lig"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
-const COV = 7, COCALLS = 16; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+const COV = 9, COCALLS = 24; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+// Is dit een echte competitie? (type League, geen jeugd/reserves) — 30 dagen gecachet
+async function coLgT(env, id) { try { const r = ((await capi(env, "/leagues?id=" + id, 2592000)) || [])[0]; const L = r && r.league; return !!(L && L.type === "League" && !/Youth|U\d\d|Reserve/i.test(L.name || "")); } catch (e) { return true; } }
 async function coFx(env, team, season) {
-  const key = new Request("https://coach.cache/fx2/" + team + "/" + season), c = caches.default, hit = await c.match(key);
+  const key = new Request("https://coach.cache/fx3/" + team + "/" + season), c = caches.default, hit = await c.match(key);
   if (hit) { try { return await hit.json(); } catch (e) {} }
-  const L = (await apiJ("/fixtures?team=" + team + "&season=" + season, env)).filter(f => ["FT", "AET", "PEN"].includes(f.fixture.status.short) && ![667, 10].includes(f.league.id)) // geen oefenduels.map(f => [f.fixture.id, f.fixture.timestamp, f.teams.home.id, f.teams.away.id, f.goals.home, f.goals.away, f.fixture.status.short === "PEN" ? 1 : 0]);
+  const L = (await apiJ("/fixtures?team=" + team + "&season=" + season, env)).filter(f => ["FT", "AET", "PEN"].includes(f.fixture.status.short) && ![667, 10].includes(f.league.id)).map(f => // geen oefenduels
+     [f.fixture.id, f.fixture.timestamp, f.teams.home.id, f.teams.away.id, f.goals.home, f.goals.away, f.fixture.status.short === "PEN" ? 1 : 0, f.league.id]);
+  const lt = {}; for (const f of L) if (!(f[7] in lt)) lt[f[7]] = await coLgT(env, f[7]);
+  for (const f of L) f[7] = lt[f[7]] ? 1 : 0; // 1 = competitie (geen beker/Europa/jeugd)
   const cur = new Date().getUTCFullYear(), old = season < cur - 1;
   await c.put(key, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (old ? 2592000 : 43200) } }));
   return L;
@@ -1731,9 +1736,9 @@ async function coTeam(env, tid) {
       C2.push(cut && (!k.end || k.end > cut) ? { ...k, end: cut } : k); }
     best = { ...best, career: C2 }; }
   const now = Date.now() / 1000, car = (best.career || []).filter(k => k.team && k.team.id && k.start).map(k => ({ id: k.team.id, s: Date.parse(k.start) / 1000, e: k.end ? Date.parse(k.end) / 1000 + 86400 : now })).filter(k => !isNaN(k.s)).sort((a, b) => b.s - a.s);
-  const curS = bs ? Date.parse(bs) / 1000 : 0, M = [], seen = new Set(); let calls = 0, err = 0;
+  const curS = bs ? Date.parse(bs) / 1000 : 0, M = [], seen = new Set(); let calls = 0, err = 0, nLg = 0;
   for (const k of car) {
-    if (M.length >= 100 || calls >= COCALLS) break;
+    if ((M.length >= 100 && nLg >= 100) || calls >= COCALLS) break;
     const ye = new Date(k.e * 1000).getUTCFullYear(), ys = new Date(k.s * 1000).getUTCFullYear() - 1;
     const part = [];
     for (let y = ye; y >= ys && calls < COCALLS; y--) {
@@ -1741,15 +1746,17 @@ async function coTeam(env, tid) {
       await new Promise(r => setTimeout(r, 350)); // rustig aan: de site deelt de API-limiet per minuut
       if (!bgOk()) { err++; break; }
       for (const f of L) if (f[1] >= k.s && f[1] <= k.e && !seen.has(f[0])) { seen.add(f[0]); part.push(f); }
-      if (M.length + part.length >= 100 && y < ye) break;
+      if (M.length + part.length >= 100 && nLg + part.filter(f => f[7]).length >= 100 && y < ye) break;
     }
-    part.sort((a, b) => b[1] - a[1]).forEach(f => { const h = f[2] === k.id, gf = h ? f[4] : f[5], ga = h ? f[5] : f[4]; M.push({ t: f[1], p: f[6] || gf === ga ? 1 : gf > ga ? 3 : 0, cur: k.id === tid && (!curS || k.s >= curS - 86400) }); });
+    part.sort((a, b) => b[1] - a[1]).forEach(f => { const h = f[2] === k.id, gf = h ? f[4] : f[5], ga = h ? f[5] : f[4]; if (f[7]) nLg++; M.push({ t: f[1], lg: !!f[7], p: f[6] || gf === ga ? 1 : gf > ga ? 3 : 0, cur: k.id === tid && (!curS || k.s >= curS - 86400) }); });
   }
   M.sort((a, b) => b.t - a.t);
   if (err && M.length < 50) return null; // onvolledig door API-fout: later opnieuw i.p.v. te weinig wedstrijden tonen
   const ag = a => { const n = a.length, p = a.reduce((s, x) => s + x.p, 0); return { n, p: n ? Math.round(p / n * 100) / 100 : null }; };
   const m50 = M.slice(0, 50), a50 = ag(m50), a100 = ag(M.slice(0, 100)), ac = ag(M.filter(x => x.cur));
-  return { v: COV, c: best.name || "", cid: best.id, ph: best.photo || "", nat: best.nationality || "", st: bs, n50: a50.n, p50: a50.p, n100: a100.n, p100: a100.p, nc: ac.n, pc: ac.p, w: m50.filter(x => x.p === 3).length, d: m50.filter(x => x.p === 1).length, l: m50.filter(x => x.p === 0).length };
+  const ML = M.filter(x => x.lg), l50 = ML.slice(0, 50), b50 = ag(l50), b100 = ag(ML.slice(0, 100)), bc = ag(ML.filter(x => x.cur));
+  const lg = { n50: b50.n, p50: b50.p, n100: b100.n, p100: b100.p, nc: bc.n, pc: bc.p, w: l50.filter(x => x.p === 3).length, d: l50.filter(x => x.p === 1).length, l: l50.filter(x => x.p === 0).length };
+  return { v: COV, c: best.name || "", cid: best.id, ph: best.photo || "", nat: best.nationality || "", st: bs, n50: a50.n, p50: a50.p, n100: a100.n, p100: a100.p, nc: ac.n, pc: ac.p, w: m50.filter(x => x.p === 3).length, d: m50.filter(x => x.p === 1).length, l: m50.filter(x => x.p === 0).length, lg };
 }
 async function coachStep(env) {
   if (!env.CHAT || !env.API_KEY || !bgOk()) return;
