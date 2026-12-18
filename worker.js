@@ -1634,7 +1634,7 @@ async function gfxData(env, t, d) {
   return { t, d, groups, n: F.length, lo };
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
-const COL = [[203, "Süper Lig"], [88, "Eredivisie"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
+const COL = [[203, "Süper Lig"], [88, "Eredivisie"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
 const COV = 3, COCALLS = 16; // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 async function coFx(env, team, season) {
   const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
