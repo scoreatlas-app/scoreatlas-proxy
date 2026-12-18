@@ -1005,6 +1005,17 @@ function anlBlendW(P, od) { if (!od) return { ...P, m: 0 }; const q = od.map(v =
 const XANL_TR = /Galatasaray|Fenerbah|Be[sş]ikta[sş]|Trabzonspor|Ba[sş]ak[sş]ehir|G[oö]ztepe|Samsunspor/i;
 // ---- Eredivisie-analyse in het Nederlands: max 2 per dag, alleen duidelijke favorieten; de ochtend erna eerlijk de uitslag ----
 // ---- Maandag: Nederlanders in het buitenland, weekendoverzicht (goals + assists) in het Nederlands ----
+// ---- Elke dag ±12:00 TSİ: tweet voor het spel "Günün Futbolcusu" met de begin-hints (nooit het antwoord) ----
+async function xGame(env) {
+  if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
+  const now = Date.now(), tr = new Date(now + 3 * 36e5), day = tr.toISOString().slice(0, 10), hr = tr.getUTCHours(); if (hr < 12 || hr >= 15) return;
+  const st = (await ffKv(env, "xgame")) || {}; if (st.d === day) return; st.d = day; await ffKv(env, "xgame", st);
+  const J = await (await fetch("https://scoreatlas.org/oyun.json", { cf: { cacheTtl: 600 } })).json(), PO = (J.pools && J.pools.tr) || J.pool, N = Math.max(1, Math.round((Date.parse(day) - Date.parse(J.start)) / 864e5) + 1), id = PO[(N - 1) % PO.length], p = J.pl.find(a => a[0] === id); if (!p) return;
+  const LG = { 203: "Süper Lig", 39: "Premier Lig", 135: "Serie A", 78: "Bundesliga", 61: "Ligue 1", 140: "La Liga", 88: "Eredivisie" }, POS = { G: "Kaleci", D: "Defans", M: "Orta saha", F: "Forvet" };
+  const c = String(p[6] || ""), fl = { ENG: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", SCO: "🏴󠁧󠁢󠁳󠁣󠁴󠁿", WLS: "🏴󠁧󠁢󠁷󠁬󠁳󠁿", NIR: "🇬🇧" }[c] || (/^[A-Z]{2}$/.test(c) ? [...c].map(x => String.fromCodePoint(0x1F1E6 + x.charCodeAt(0) - 65)).join("") : "");
+  const tx = ["🎮 Günün Futbolcusu #" + N, "", "Bugünün oyuncusu:", "🏆 " + (LG[p[11]] || ""), "🎽 " + (POS[p[5]] || ""), "🌍 " + fl, "📊 Bu sezon " + p[10] + " maç, " + p[9] + " gol", "", "3 hakkın var, her yanlışta yeni ipucu açılır 👇", "scoreatlas.org/oyun.html", "", "#GününFutbolcusu #" + (p[11] === 203 ? "SüperLig" : (LG[p[11]] || "").replace(/\s/g, ""))].join("\n");
+  try { await xPost(env, tx); } catch (e) { await ffKv(env, "xerr", { t: now, e: "game " + String(e.message).slice(0, 160) }); }
+}
 async function xNLB(env) {
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), nlT = new Date(now + 1 * 36e5); if (nlT.getUTCDay() !== 1 || nlT.getUTCHours() < 10 || nlT.getUTCHours() >= 13) return;
@@ -1737,7 +1748,7 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
-    if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xAnl(env).catch(() => {})); ctx.waitUntil(xAnlNL(env).catch(() => {})); ctx.waitUntil(xNLB(env).catch(() => {})); ctx.waitUntil(anlWarm(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
+    if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xAnl(env).catch(() => {})); ctx.waitUntil(xAnlNL(env).catch(() => {})); ctx.waitUntil(xNLB(env).catch(() => {})); ctx.waitUntil(xGame(env).catch(() => {})); ctx.waitUntil(anlWarm(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
     if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
     if (ev.cron === "*/20 * * * *") ctx.waitUntil(indexNow(env).catch(() => {}));
     if (ev.cron === "*/20 * * * *" && env.CHAT) ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-fix?d=2026-12-17&k=direct&n=25&once=test1217").catch(() => {})); // eenmalig: 25 testbezoeken van 17 dec eraf
