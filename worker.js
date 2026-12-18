@@ -1750,7 +1750,7 @@ async function coTeam(env, tid) {
 async function coachStep(env) {
   if (!env.CHAT || !env.API_KEY || !bgOk()) return;
   const mi = new Date().getUTCMinutes();
-  if (mi % 3 !== 1 || mi % 20 < 3) return; // niet tegelijk met prewarm; ca. 20 clubs per uur
+  if (mi % 20 < 3) return; // niet tegelijk met prewarm (alleen werk als er rijen verouderd zijn, zie 7-dagencheck)
   const st = env.CHAT.get(env.CHAT.idFromName("__coach")), all = await (await st.fetch("https://chat/co-all")).json(), by = {};
   (all || []).forEach(o => by[o.id] = o);
   const d = new Date(), y = d.getUTCFullYear(), S = d.getUTCMonth() >= 6 ? y : y - 1;
