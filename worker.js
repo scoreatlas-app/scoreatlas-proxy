@@ -1026,23 +1026,24 @@ async function xAnlNL(env) {
     for (const p of S.m) { let f = null; try { f = ((await capi(env, "/fixtures?id=" + p.id, 600)) || [])[0]; } catch (e) {}
       if (!f) continue; const st = f.fixture.status.short; if (!/^(FT|AET|PEN)$/.test(st)) { if (/^(NS|1H|HT|2H|ET|BT|P|LIVE|SUSP|INT)$/.test(st)) open = true; continue; }
       const gh = f.goals.home, ga = f.goals.away, res = gh > ga ? "1" : gh < ga ? "2" : "X", ok = res === p.f, sk = p.sk === gh + "-" + ga;
-      L.push((ok ? "✅ " : "❌ ") + p.h + " " + gh + "-" + ga + " " + p.a + "\nOnze voorspelling: " + (p.f === "1" ? p.h : p.a) + " wint (" + p.fp + "%)" + (sk ? " · uitslag precies goed 🎯" : "")); }
+      L.push((ok ? "✅ " : "❌ ") + p.h + " " + gh + "-" + ga + " " + p.a + "\nOnze voorspelling: " + (p.f === "X" ? "gelijkspel" : (p.f === "1" ? p.h : p.a) + " wint") + " (" + p.fp + "%)" + (sk ? " · uitslag precies goed 🎯" : "")); }
     if (!open) { S.r = S.d; if (L.length) { const ok = L.filter(x => x.startsWith("✅")).length;
       let out = "📊 Onze Eredivisie-analyses van gisteren: " + ok + " van de " + L.length + " goed\n\n" + L.join("\n\n") + "\n\n#Eredivisie";
       if (out.length > 280) out = "📊 Eredivisie-analyses gisteren: " + ok + "/" + L.length + " goed\n\n" + L.map(x => x.split("\n")[0]).join("\n") + "\n\n#Eredivisie";
       try { await xPost(env, out.slice(0, 280)); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anlnl-r " + String(e.message).slice(0, 160) }); } await ffKv(env, "xanlnl", S); return; } }
   }
-  if (S.d !== day) { S.d = day; S.n = 0; S.m = []; }
+  if (S.d !== day) { S.d = day; S.n = 0; S.m = []; S.h = 0; }
   if (hr < 10 || hr >= 21 || S.n >= 2) { await ffKv(env, "xanlnl", S); return; }
   const A = await anlGet(env), done = new Set(S.m.map(x => x.id)), K = [], OM = (await ffKv(env, "od:" + new Date(now + 3 * 36e5).toISOString().slice(0, 10))) || {};
   for (const [k, x] of Object.entries(A)) { const id = +k; if (done.has(id) || !x || !x.h || !x.a || (x.lg || [])[0] !== 88) continue; if (x.ts - now < 60 * 6e4 || x.ts - now > 10 * 36e5) continue;
     if ((x.h[3] || []).length < 5 || (x.a[3] || []).length < 5) continue;
-    const od = OM[id] || null, P = anlBlendW(anlPredW(x), od), mx = Math.max(P.p1, P.p2); if (mx < .55 || P.px >= mx) continue;
-    K.push({ id, x, P, od, mx, big: NLBIG.test(x.h[1]) || NLBIG.test(x.a[1]) ? 1 : 0 }); }
-  K.sort((u, v) => v.big - u.big || v.mx - u.mx); const c = K[0]; if (!c) { await ffKv(env, "xanlnl", S); return; }
-  const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : P.p2), sk = P.top[0], tk = new Date(x.ts + 1 * 36e5).toISOString().slice(11, 16);
+    const od = OM[id] || null, P = anlBlendW(anlPredW(x), od), mx = Math.max(P.p1, P.p2), big = NLBIG.test(x.h[1]) || NLBIG.test(x.a[1]) ? 1 : 0;
+    if (mx < .55 || P.px >= mx) { if (!S.h && big) K.push({ id, x, P, od, mx, big, hard: 1 }); continue; }
+    K.push({ id, x, P, od, mx, big }); }
+  K.sort((u, v) => v.big - u.big || (v.hard ? .5 : v.mx) - (u.hard ? .5 : u.mx)); const c = K[0]; if (!c) { await ffKv(env, "xanlnl", S); return; } if (c.hard) S.h = 1;
+  const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = c.hard && P.px > Math.max(P.p1, P.p2) ? "X" : P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : f === "2" ? P.p2 : P.px), sk = P.top[0], tk = new Date(x.ts + 1 * 36e5).toISOString().slice(11, 16);
   const fm = R => { const z = (R || []).slice(0, 5); let w = 0, d = 0, l = 0; for (const r of z) { if (r[0] > r[1]) w++; else if (r[0] === r[1]) d++; else l++; } return w + "W " + d + "G " + l + "V"; };
-  const out = ["🎯 Wedstrijdanalyse | Eredivisie", H + " – " + Aw + " · " + tk, "", "🏆 Wie wint?", H + " " + pc(P.p1) + "% · Gelijk " + pc(P.px) + "% · " + Aw + " " + pc(P.p2) + "%", "👉 Favoriet: " + (f === "1" ? H : Aw), "", "📌 Voorspelde uitslag: " + H + " " + sk + " " + Aw, "", "📊 Laatste 5: " + H + " " + fm(x.h[3]) + " · " + Aw + " " + fm(x.a[3]), "", xMT(H, Aw) + " #Eredivisie", "scoreatlas.org/?m=" + c.id + "&k=x"];
+  const out = ["🎯 Wedstrijdanalyse | Eredivisie", H + " – " + Aw + " · " + tk, "", "🏆 Wie wint?", H + " " + pc(P.p1) + "% · Gelijk " + pc(P.px) + "% · " + Aw + " " + pc(P.p2) + "%", (c.hard ? (f === "X" ? "⚖️ Spannende wedstrijd · gelijkspel ligt voor de hand" : "⚖️ Spannende wedstrijd · lichte favoriet: " + (f === "1" ? H : Aw)) : "👉 Favoriet: " + (f === "1" ? H : Aw)), "", "📌 Voorspelde uitslag: " + H + " " + sk + " " + Aw, "", "📊 Laatste 5: " + H + " " + fm(x.h[3]) + " · " + Aw + " " + fm(x.a[3]), "", xMT(H, Aw) + " #Eredivisie", "scoreatlas.org/?m=" + c.id + "&k=x"];
   let tx = out.join("\n"); if (tx.length > 280) tx = out.filter((l, i) => i !== 9 && i !== 10).join("\n");
   try { await xPost(env, tx.slice(0, 280)); S.n++; S.m.push({ id: c.id, h: H, a: Aw, f, fp, sk }); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anlnl " + String(e.message).slice(0, 160) }); S.n++; }
   await ffKv(env, "xanlnl", S);
@@ -1065,7 +1066,7 @@ async function xAnl(env) {
       if (out.length > 280) out = "📊 Dünkü analizlerimiz: " + L.length + " maçta " + ok + " doğru\n\n" + L.map(x => x.split("\n")[0]).join("\n") + "\n\nscoreatlas.org";
       try { await xPost(env, out); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anlr " + String(e.message).slice(0, 160) }); } await ffKv(env, "xanl", S); return; } }
   }
-  if (S.d !== day) { S.d = day; S.n = 0; S.m = []; }
+  if (S.d !== day) { S.d = day; S.n = 0; S.m = []; S.h = 0; }
   // 2) vanaf 11:30 tot 3 analyses, één per ronde, minstens 60 min voor de aftrap
   if (hr < 11.5 || hr >= 22 || S.n >= 3) { await ffKv(env, "xanl", S); return; }
   const A = await anlGet(env), done = new Set(S.m.map(x => x.id)), C = [];
@@ -1077,17 +1078,19 @@ async function xAnl(env) {
   // Alleen duidelijke wedstrijden tweeten: met oranlar, favoriet ≥ 58% (Turkse belangstelling ≥ 52%); toss-ups (zoals 36/26/38) overslaan
   const OM = (await ffKv(env, "od:" + day)) || {}, K = [];
   C.sort((u, v) => v.pr - u.pr || u.x.ts - v.x.ts);
+  // Ook moeilijke wedstrijden (gebruiker 18-12): max 1 "başa baş" per dag, alleen bij grote belangstelling, eerlijk als spannend gelabeld
   for (const c of C.slice(0, 40)) { const od = OM[c.id] || null; if (!od) continue; const P = anlBlendW(anlPredW(c.x), od), mx = Math.max(P.p1, P.p2);
-    if (mx < (c.pr >= 95 ? .52 : .58) || P.px >= mx) continue; K.push({ ...c, P, od, mx }); }
-  K.sort((u, v) => (v.pr + 40 * v.mx) - (u.pr + 40 * u.mx)); const c = K[0]; if (!c) { await ffKv(env, "xanl", S); return; }
-  const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : P.p2);
+    if (mx < (c.pr >= 95 ? .52 : .58) || P.px >= mx) { if (!S.h && c.pr >= 95) K.push({ ...c, P, od, mx, hard: 1 }); continue; } K.push({ ...c, P, od, mx }); }
+  const kv = z => z.hard ? z.pr + 15 : z.pr + 40 * z.mx; K.sort((u, v) => kv(v) - kv(u)); const c = K[0]; if (!c) { await ffKv(env, "xanl", S); return; }
+  if (c.hard) S.h = 1;
+  const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = c.hard && P.px > Math.max(P.p1, P.p2) ? "X" : P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : f === "2" ? P.p2 : P.px);
   const lgn = (XLG[x.lg[0]] || [x.lg[1], ""]), tk = new Date(x.ts + 3 * 36e5).toISOString().slice(11, 16);
   const od = c.od;
   // Tweet 1: wie wint + skor tahmini + oranlar. Tweet 2 (antwoord): goals, korner, golcü, vorm — duidelijk en apart leesbaar
   const fm = R => { const z = (R || []).slice(0, 5); let w = 0, d = 0, l = 0; for (const r of z) { if (r[0] > r[1]) w++; else if (r[0] === r[1]) d++; else l++; } return w + "G " + d + "B " + l + "M"; };
-  const FN = f === "1" ? H : Aw, sk = P.top[0];
+  const FN = f === "1" ? H : f === "2" ? Aw : "Beraberlik", sk = P.top[0];
   const tail = ["", [xMT(H, Aw), lgn[1]].filter(Boolean).join(" "), "scoreatlas.org/?m=" + c.id + "&k=x"];
-  const T1 = ["🎯 Maç Analizi | " + lgn[0], H + " – " + Aw + " · " + tk, "", "🏆 Kim kazanır?", H + " %" + pc(P.p1) + " · Beraberlik %" + pc(P.px) + " · " + Aw + " %" + pc(P.p2), "👉 Favori: " + FN, "", "📌 Skor tahmini: " + H + " " + sk + " " + Aw];
+  const T1 = ["🎯 Maç Analizi | " + lgn[0], H + " – " + Aw + " · " + tk, "", "🏆 Kim kazanır?", H + " %" + pc(P.p1) + " · Beraberlik %" + pc(P.px) + " · " + Aw + " %" + pc(P.p2), (c.hard ? (f === "X" ? "⚖️ Başa baş maç · beraberliğe yakın" : "⚖️ Başa baş maç · hafif favori: " + FN) : "👉 Favori: " + FN), "", "📌 Skor tahmini: " + H + " " + sk + " " + Aw];
   const T1o = od ? ["", "💹 " + H + " " + od[0] + " | Beraberlik " + od[1] + " | " + Aw + " " + od[2]] : [];
   let out = ""; for (const v of [[T1o], [T1o.map(z => z.replace(H + " ", "1: ").replace("Beraberlik ", "X: ").replace(Aw + " ", "2: "))], []]) { out = T1.concat(...v, tail).join("\n"); if (out.length <= 280) break; }
   if (out.length > 280) { S.m.push({ id: c.id, skip: 1 }); await ffKv(env, "xanl", S); return; }
