@@ -1651,11 +1651,11 @@ async function gfxData(env, t, d) {
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[88, "Eredivisie"], [203, "Süper Lig"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
-const COV = 6, COCALLS = 16; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+const COV = 7, COCALLS = 16; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 async function coFx(env, team, season) {
-  const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
+  const key = new Request("https://coach.cache/fx2/" + team + "/" + season), c = caches.default, hit = await c.match(key);
   if (hit) { try { return await hit.json(); } catch (e) {} }
-  const L = (await apiJ("/fixtures?team=" + team + "&season=" + season, env)).filter(f => ["FT", "AET", "PEN"].includes(f.fixture.status.short)).map(f => [f.fixture.id, f.fixture.timestamp, f.teams.home.id, f.teams.away.id, f.goals.home, f.goals.away, f.fixture.status.short === "PEN" ? 1 : 0]);
+  const L = (await apiJ("/fixtures?team=" + team + "&season=" + season, env)).filter(f => ["FT", "AET", "PEN"].includes(f.fixture.status.short) && ![667, 10].includes(f.league.id)) // geen oefenduels.map(f => [f.fixture.id, f.fixture.timestamp, f.teams.home.id, f.teams.away.id, f.goals.home, f.goals.away, f.fixture.status.short === "PEN" ? 1 : 0]);
   const cur = new Date().getUTCFullYear(), old = season < cur - 1;
   await c.put(key, new Response(JSON.stringify(L), { headers: { "Cache-Control": "public, max-age=" + (old ? 2592000 : 43200) } }));
   return L;
