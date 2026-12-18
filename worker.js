@@ -1651,7 +1651,7 @@ async function gfxData(env, t, d) {
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[88, "Eredivisie"], [203, "Süper Lig"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
-const COV = 9, COCALLS = 24; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+const COV = 10, COCALLS = 24; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 // Is dit een echte competitie? (type League, geen jeugd/reserves) — 30 dagen gecachet
 async function coLgT(env, id) { try { const r = ((await capi(env, "/leagues?id=" + id, 2592000)) || [])[0]; const L = r && r.league; return !!(L && L.type === "League" && !/Youth|U\d\d|Reserve/i.test(L.name || "")); } catch (e) { return true; } }
 async function coFx(env, team, season) {
@@ -1689,7 +1689,7 @@ async function coMerge(env, c, tid) {
 const CVER = {
   194: { n: "Míchel", ids: [82], s: "2026-07-01", fx: 1 }, // API zet Girona 2021-26 op "Ajax"
   201: { n: "Leeroy Echteld", ids: [18033, 25827], s: "2026-01-01" },
-  420: { n: "Johan Plat", ids: [8242, 29085], s: "2026-07-01" },
+  420: { n: "Johan Plat", ids: [8242, 29085], s: "2026-07-01", x: [[5254, "2025-01-20", "2025-09-17"]] }, // Castellón jan-sep 2025
   410: { n: "Joseph Oosting", ids: [6671, 29160], s: "2026-07-01", fx: 1, e: "2025-09-04" }, // Twente 2023 t/m sep 2025
   426: { n: "Rogier Meijer", ids: [12353, 29111], s: "2026-07-01", x: [[413, "2020-07-01", "2025-07-01"]] }, // NEC tot einde 2024/25
   427: { n: "Henk Brugge", ids: [16324, 29091], s: "2026-07-01" },
