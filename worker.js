@@ -1118,8 +1118,9 @@ async function xAnl(env) {
 }
 // IndexNow: alle pagina's uit de sitemap aanmelden bij Bing/Yandex/Seznam (eerst alles, daarna wekelijks opnieuw)
 const INOWK = "dd0a00940444dcbae1804f8212226c2f";
-async function indexNow(env) { const S = (await ffKv(env, "inow")) || { t: 0 }; if (Date.now() - S.t < 7 * 864e5) return;
+async function indexNow(env) { const S = (await ffKv(env, "inow")) || { t: 0 }; if (Date.now() - S.t < 6 * 36e5) return;
   const x = await (await fetch("https://scoreatlas.org/sitemap.xml", { cf: { cacheTtl: 0 } })).text(), U = [...x.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]); if (U.length < 10) return;
+  if (S.n === U.length && Date.now() - S.t < 7 * 864e5) return; // alleen opnieuw als er pagina's bijkwamen, anders wekelijks
   const r = await fetch("https://api.indexnow.org/indexnow", { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify({ host: "scoreatlas.org", key: INOWK, keyLocation: "https://scoreatlas.org/" + INOWK + ".txt", urlList: U.slice(0, 10000) }) });
   await ffKv(env, "inow", { t: r.ok ? Date.now() : Date.now() - 6 * 864e5, s: r.status, n: U.length }); }
 async function xPre(env) {
