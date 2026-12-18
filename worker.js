@@ -1008,7 +1008,7 @@ const XANL_TR = /Galatasaray|Fenerbah|Be[sş]ikta[sş]|Trabzonspor|Ba[sş]ak[sş
 // ---- Elke dag ±12:00 TSİ: tweet voor het spel "Günün Futbolcusu" met de begin-hints (nooit het antwoord) ----
 async function xGame(env) {
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
-  const now = Date.now(), tr = new Date(now + 3 * 36e5), day = tr.toISOString().slice(0, 10), hr = tr.getUTCHours(); if (hr < 12 || hr >= 15) return;
+  const now = Date.now(), tr = new Date(now + 3 * 36e5), day = tr.toISOString().slice(0, 10), hr = tr.getUTCHours(); if (hr < 12 || hr >= 20) return;
   const st = (await ffKv(env, "xgame")) || {}; if (st.d === day) return; st.d = day; await ffKv(env, "xgame", st);
   const J = await (await fetch("https://scoreatlas.org/oyun.json", { cf: { cacheTtl: 600 } })).json(), PO = (J.pools && J.pools.tr) || J.pool, N = Math.max(1, Math.round((Date.parse(day) - Date.parse(J.start)) / 864e5) + 1), id = PO[(N - 1) % PO.length], p = J.pl.find(a => a[0] === id); if (!p) return;
   const LG = { 203: "Süper Lig", 39: "Premier Lig", 135: "Serie A", 78: "Bundesliga", 61: "Ligue 1", 140: "La Liga", 88: "Eredivisie" }, POS = { G: "Kaleci", D: "Defans", M: "Orta saha", F: "Forvet" };
