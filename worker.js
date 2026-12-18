@@ -931,7 +931,7 @@ function anlRowsW(L10, t) { const C = {}; for (const f of L10) { const lg = f.le
   return { R, DL: b ? [b[1], b[2], b[3]] : null }; }
 // Bülten-dekking: alle competities met odds-bülten (breder dan PREL), 2 wedstrijden per ronde, alleen 2 lichte API-verzoeken per wedstrijd
 // Geen enkele gok-/oddsinhoud in tweets (wens eigenaar, 18-12-2026): geen oranlar, geen analyses/voorspellingen
-const XNOBET = true;
+const XNOBET = false; // 18-12-2026 avond: analyses en oranlar weer aan op verzoek, niet meer uitzetten
 async function anlWarm(env) {
   const st = (await ffKv(env, "anlw")) || { q: [], t: 0 }, now = Date.now();
   if (!st.q.length && now - st.t > 30 * 6e4) { st.t = now; const A = await anlGet(env), ids = [];
