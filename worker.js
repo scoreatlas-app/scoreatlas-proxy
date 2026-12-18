@@ -1647,7 +1647,7 @@ async function gfxData(env, t, d) {
 }
 // ---- Trainers-ranglijst: punten per wedstrijd over de laatste 50/100 wedstrijden (ook vorige clubs). Cron: 1 club per stap ----
 const COL = [[88, "Eredivisie"], [203, "Süper Lig"], [39, "Premier League"]]; // Türkiye + Eredivisie (gebruiker 18-12-2026); andere competities weg = minder API-verbruik
-const COV = 5, COCALLS = 16; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
+const COV = 6, COCALLS = 16; // v5: gecontroleerde Eredivisie-trainers (CVER) // v4: dubbele trainersprofielen samengevoegd (18-12-2026) // v2: alle seizoenen + vorige clubs (max 16 wedstrijdlijsten per trainer)
 async function coFx(env, team, season) {
   const key = new Request("https://coach.cache/fx/" + team + "/" + season), c = caches.default, hit = await c.match(key);
   if (hit) { try { return await hit.json(); } catch (e) {} }
@@ -1681,8 +1681,8 @@ const CVER = {
   194: { n: "Míchel", ids: [82], s: "2026-07-01", fx: 1 }, // API zet Girona 2021-26 op "Ajax"
   201: { n: "Leeroy Echteld", ids: [18033, 25827], s: "2026-01-01" },
   420: { n: "Johan Plat", ids: [8242, 29085], s: "2026-07-01" },
-  410: { n: "Joseph Oosting", ids: [6671, 29160], s: "2026-07-01", fx: 1, e: "2025-09-01" }, // Twente 2023 t/m sep 2025
-  426: { n: "Rogier Meijer", ids: [12353, 29111], s: "2026-07-01" },
+  410: { n: "Joseph Oosting", ids: [6671, 29160], s: "2026-07-01", fx: 1, e: "2025-09-04" }, // Twente 2023 t/m sep 2025
+  426: { n: "Rogier Meijer", ids: [12353, 29111], s: "2026-07-01", x: [[413, "2020-07-01", "2025-07-01"]] }, // NEC tot einde 2024/25
   427: { n: "Henk Brugge", ids: [16324, 29091], s: "2026-07-01" },
   207: { n: "Mark Otten", ids: [25334, 26562], s: "2026-11-23", i: 1 },
   193: { n: "Alex Pastoor", ids: [1924, 30085], s: "2026-11-16" },
@@ -1690,6 +1690,8 @@ const CVER = {
   195: { n: "Jurgen Streppel", ids: [1147, 30041], s: "2026-10-27" },
   209: { n: "Sipke Hulshoff", ids: [10342], s: "2026-12-15", i: 1, o: 1 },
   210: { n: "Robin Veldman", ids: [17964], s: "2025-03-24" },
+  413: { n: "Dick Schreuder", ids: [8258], s: "2025-07-01" }, // API zet NEC al op jan 2025
+  415: { n: "John van den Brom", ids: [2003], s: "2025-09-15" },
 };
 async function coVer(env, tid, V) {
   const P = []; for (const id of V.ids) { try { const r = await capi(env, "/coachs?id=" + id, 86400); if (r && r[0]) P.push(r[0]); } catch (e) {} }
@@ -1703,6 +1705,7 @@ async function coVer(env, tid, V) {
   car = car.filter(j => !(j.team.id === tid && (!j.end || j.end <= j.start || j.end > V.s)));
   car = car.map(j => (!j.end || j.end > V.s) && j.start < V.s ? { ...j, end: V.s } : j).filter(j => j.start < V.s);
   if (V.o) car = [];
+  for (const [xt, xs, xe] of V.x || []) { car = car.filter(j => j.team.id !== xt || j.end && j.end <= xs || j.start >= xe); car.push({ team: { id: xt }, start: xs, end: xe, vf: 1 }); }
   car.push({ team: { id: tid }, start: V.s, end: null });
   car.sort((a, b) => a.start.localeCompare(b.start));
   for (let i = 0; i < car.length; i++) if (!car[i].end) { const nx = car.slice(i + 1).find(j => j.start > car[i].start && j.team.id !== car[i].team.id && !/U\d\d|Jong /i.test(j.team.name || "")); if (nx) car[i] = { ...car[i], end: nx.start }; }
@@ -1719,7 +1722,7 @@ async function coTeam(env, tid) {
   if (bs !== "9999" && !V) best = await coMerge(env, best, tid);
   if (bs === "9999") { bs = ""; for (const k of best.career || []) if (k.team && k.team.id === tid && !k.end && (k.start || "") > bs) bs = k.start || ""; if (!bs) for (const k of best.career || []) if (k.team && k.team.id === tid && (k.start || "") > bs) bs = k.start || ""; } // trainer via opstelling: echte startdatum bij deze club
   // vorige clubs: einddatum corrigeren met de startdatum van de opvolger bij die club (API mist vaak de einddatum)
-  { const C2 = []; for (const k of best.career || []) { if (!k.team || !k.team.id || k.team.id === tid || !k.start) { C2.push(k); continue; }
+  { const C2 = []; for (const k of best.career || []) { if (!k.team || !k.team.id || k.team.id === tid || !k.start || k.vf) { C2.push(k); continue; }
       let cut = null; try { const O = await capi(env, "/coachs?team=" + k.team.id, 604800); for (const x of O || []) { if (x.id === best.id || coKey(x.name) && coKey(best.name) && coKey(x.name).l === coKey(best.name).l) continue; for (const j of x.career || []) if (j.team && j.team.id === k.team.id && j.start && j.start > k.start && (!cut || j.start < cut)) cut = j.start; } } catch (e) {}
       C2.push(cut && (!k.end || k.end > cut) ? { ...k, end: cut } : k); }
     best = { ...best, career: C2 }; }
