@@ -1939,7 +1939,7 @@ export default {
       const H = { ...cors, "content-type": "application/json" }, today = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10), DO = env.CHAT && env.CHAT.get(env.CHAT.idFromName("__oyun"));
       if (!DO) return new Response("{}", { headers: H });
       if (u.pathname === "/oyun/top") { const d = /^\d{4}-\d\d-\d\d$/.test(u.searchParams.get("d") || "") ? u.searchParams.get("d") : today, me = (u.searchParams.get("me") || "").replace(/[^a-f0-9]/g, "").slice(0, 24);
-        const r = await DO.fetch("https://chat/oy-top?d=" + d + "&me=" + me); return new Response(await r.text(), { headers: { ...H, "Cache-Control": "no-store" } }); }
+        const l = /^(nl|en|de|es|it|fr)$/.test(u.searchParams.get("l") || "") ? u.searchParams.get("l") : "tr", r = await DO.fetch("https://chat/oy-top?d=" + d + "&me=" + me + "&l=" + l); return new Response(await r.text(), { headers: { ...H, "Cache-Control": "no-store" } }); }
       if (req.method !== "POST") return new Response("{}", { headers: H });
       let b = {}; try { b = JSON.parse((await req.text()).slice(0, 800)); } catch (e) {}
       const id = String(b.id || "").replace(/[^a-f0-9]/g, "").slice(0, 24), n = String(b.n || "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 18), g = Array.isArray(b.g) ? b.g.map(Number).slice(0, 7) : [], ms = Math.max(0, Math.min(864e5, +b.ms || 0));
@@ -1947,9 +1947,9 @@ export default {
       if (/(^|\s)(amk|aq|amq|oç|oc)(\s|$)|orospu|siktir|sikerim|sikik|yarrak|yarak|amcık|amcik|ibne|göt|pezevenk|kahpe|piç|pic kurusu/i.test(n)) return new Response('{"e":"name"}', { headers: H });
       const J = await (await fetch("https://scoreatlas.org/oyun.json", { cf: { cacheTtl: 600, cacheEverything: true } })).json(), ids = new Set(J.pl.map(p => p[0]));
       if (!g.every(x => ids.has(x))) return new Response('{"e":"bad"}', { headers: H });
-      const N = Math.max(1, Math.round((Date.parse(today) - Date.parse(J.start)) / 864e5) + 1), ans = J.pool[(N - 1) % J.pool.length], w = g[g.length - 1] === ans && g.indexOf(ans) === g.length - 1;
+      const lg = /^(nl|en|de|es|it|fr)$/.test(b.l || "") ? b.l : "tr", PO = (J.pools && J.pools[lg]) || J.pool, N = Math.max(1, Math.round((Date.parse(today) - Date.parse(J.start)) / 864e5) + 1), ans = PO[(N - 1) % PO.length], w = g[g.length - 1] === ans && g.indexOf(ans) === g.length - 1;
       if (!w && g.length < 3) return new Response('{"e":"bad"}', { headers: H });
-      const r = await DO.fetch("https://chat/oy-add", { method: "POST", body: JSON.stringify({ d: today, id, n, s: w ? g.length : 7, ms }) }); return new Response(await r.text(), { headers: H });
+      const r = await DO.fetch("https://chat/oy-add", { method: "POST", body: JSON.stringify({ d: today, l: lg, id, n, s: w ? g.length : 7, ms }) }); return new Response(await r.text(), { headers: H });
     }
     if (u.pathname === "/src") {
       // Ziyaretçi kaynağı: elk apparaat telt 1x per dag (de site stuurt alleen een korte code, geen persoonsgegevens)
@@ -2242,14 +2242,14 @@ export class Chat {
     if (u.pathname.startsWith("/push-")) return this.pushOp(u.pathname, req, J);
     if (u.pathname.startsWith("/fb-")) return this.fb(u.pathname, req, ip, u, J);
     if (u.pathname === "/src-fix") { const k = u.searchParams.get("k") || "", d = u.searchParams.get("d") || "", n = Math.min(100, +u.searchParams.get("n") || 0), once = "once:" + (u.searchParams.get("once") || ""); if (await this.s.storage.get(once)) return J({ skip: 1 }); const o = (await this.s.storage.get("d:" + d)) || {}; o[k] = Math.max(0, (o[k] || 0) - n); if (!o[k]) delete o[k]; await this.s.storage.put("d:" + d, o); await this.s.storage.put(once, 1); return J({ ok: 1, o }); }
-    if (u.pathname === "/oy-add") { const b = JSON.parse(await req.text()), k = "oy:" + b.d, L = (await this.s.storage.get(k)) || [];
+    if (u.pathname === "/oy-add") { const b = JSON.parse(await req.text()), k = "oy:" + (b.l && b.l !== "tr" ? b.l + ":" : "") + b.d, L = (await this.s.storage.get(k)) || [];
       if (!L.find(x => x.id === b.id) && L.length < 20000) { L.push({ id: b.id, n: b.n, s: b.s, ms: b.ms, t: Date.now() }); await this.s.storage.put(k, L); }
       const S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms); return J(L.length >= OYMIN ? { ok: 1, r: S.findIndex(x => x.id === b.id) + 1, c: L.length } : { ok: 1 }); }
     if (u.pathname === "/oy-stats") { const days = [], t0 = Date.now() + 3 * 36e5; let top = [];
-      for (let i = 0; i < 14; i++) { const d = new Date(t0 - i * 864e5).toISOString().slice(0, 10), L = (await this.s.storage.get("oy:" + d)) || []; days.push({ d, c: L.length, w: L.filter(x => x.s < 7).length }); if (!i) top = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms).slice(0, 200).map(x => ({ n: x.n, s: x.s, ms: x.ms })); }
+      for (let i = 0; i < 14; i++) { const d = new Date(t0 - i * 864e5).toISOString().slice(0, 10); let c = 0, w = 0; const by = {}; for (const lp of ["", "nl:", "en:", "de:", "es:", "it:", "fr:"]) { const L = (await this.s.storage.get("oy:" + lp + d)) || []; c += L.length; w += L.filter(x => x.s < 7).length; if (L.length) by[lp.slice(0, 2) || "tr"] = L.length; if (!i) top.push(...L.map(x => ({ n: x.n, s: x.s, ms: x.ms, l: lp.slice(0, 2) || "tr" }))); } days.push({ d, c, w, by }); } top = top.sort((x, y) => x.s - y.s || x.ms - y.ms).slice(0, 200);
       return J({ days, top }); }
-    if (u.pathname === "/oy-top") { const d = u.searchParams.get("d"), me = u.searchParams.get("me") || "", L = (await this.s.storage.get("oy:" + d)) || [], S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms);
-      const y = new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10), Y = (await this.s.storage.get("oy:" + y)) || [], ch = Y.filter(x => x.s < 7).sort((x, z) => x.s - z.s || x.ms - z.ms)[0];
+    if (u.pathname === "/oy-top") { const d = u.searchParams.get("d"), me = u.searchParams.get("me") || "", lp = (u.searchParams.get("l") || "tr") === "tr" ? "" : u.searchParams.get("l") + ":", L = (await this.s.storage.get("oy:" + lp + d)) || [], S = L.slice().sort((x, y) => x.s - y.s || x.ms - y.ms);
+      const y = new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10), Y = (await this.s.storage.get("oy:" + lp + y)) || [], ch = Y.filter(x => x.s < 7).sort((x, z) => x.s - z.s || x.ms - z.ms)[0];
       const ri = me ? S.findIndex(x => x.id === me) : -1, R = (x, i) => ({ r: i + 1, n: x.n, s: x.s, ms: x.ms, me: x.id === me ? 1 : 0 });
       // Openbaar pas vanaf OYMIN spelers per dag (anders ziet een bezoeker hoe weinig mensen er spelen)
       if (S.length < OYMIN) return J({ d, open: 0, champ: ch && Y.length >= OYMIN ? { n: ch.n, s: ch.s, ms: ch.ms } : null });
@@ -2734,8 +2734,8 @@ document.querySelector(".sd").onclick=e=>{const b=e.target.closest("[data-sd]");
 async function loadOy(){$("oyl").innerHTML='<p class="n">Laden…</p>';try{const j=await op({a:"oyun"}),D=j.days||[],M=Math.max(1,...D.map(x=>x.c)),t=D[0]||{c:0,w:0};
 const fm=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 let h='<div class="sr"><div class="srh"><b>👥 Vandaag gespeeld</b><span style="font-size:20px;font-weight:900">'+t.c+'</span></div></div><div class="sr"><div class="srh"><b>✅ Speler gevonden</b><span>'+t.w+(t.c?' · '+Math.round(t.w/t.c*100)+'%':'')+'</span></div></div>';
-h+='<p class="n" style="margin-top:14px"><b>Laatste 14 dagen</b></p>'+D.map(x=>'<div class="sr"><div class="srh"><b>'+x.d.slice(8)+'-'+x.d.slice(5,7)+'</b><span>'+x.c+' spelers · '+x.w+' gevonden</span></div><div class="srb"><i style="width:'+Math.max(2,Math.round(x.c/M*100))+'%"></i></div></div>').join("");
-h+='<p class="n" style="margin-top:14px"><b>Ranglijst vandaag</b></p>'+((j.top||[]).map((x,i)=>'<div class="sr"><div class="srh"><b>'+(i+1)+'. '+esc(x.n)+'</b><span>'+(x.s<7?x.s+'/3':'X/3')+' · '+fm(x.ms)+'</span></div></div>').join("")||'<p class="n">Nog niemand vandaag.</p>');
+h+='<p class="n" style="margin-top:14px"><b>Laatste 14 dagen</b></p>'+D.map(x=>'<div class="sr"><div class="srh"><b>'+x.d.slice(8)+'-'+x.d.slice(5,7)+'</b><span>'+x.c+' spelers · '+x.w+' gevonden'+(x.by&&Object.keys(x.by).length?' · '+Object.entries(x.by).map(([k,v])=>k.toUpperCase()+' '+v).join(' '):'')+'</span></div><div class="srb"><i style="width:'+Math.max(2,Math.round(x.c/M*100))+'%"></i></div></div>').join("");
+h+='<p class="n" style="margin-top:14px"><b>Ranglijst vandaag</b></p>'+((j.top||[]).map((x,i)=>'<div class="sr"><div class="srh"><b>'+(i+1)+'. '+esc(x.n)+(x.l?' <small>'+x.l.toUpperCase()+'</small>':'')+'</b><span>'+(x.s<7?x.s+'/3':'X/3')+' · '+fm(x.ms)+'</span></div></div>').join("")||'<p class="n">Nog niemand vandaag.</p>');
 $("oyl").innerHTML=h}catch(e){$("oyl").innerHTML='<p class="n">'+esc(e.message)+'</p>'}}
 let NWD=1;
 async function loadNws(){$("nwsl").innerHTML='<p class="n">Laden…</p>';try{const j=await op({a:"nws",d:NWD}),S=j.s||{},g=k=>S[k]||0,pg=g("pg"),dT=g("dq")+g("dm")+g("dl");
