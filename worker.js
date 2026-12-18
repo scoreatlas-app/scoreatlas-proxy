@@ -1774,7 +1774,7 @@ async function coachStep(env) {
   if (!pick || Date.now() - pt < 7 * 864e5) return;
   const [o, t] = pick;
   let r = null; try { r = await coTeam(env, t.id); } catch (e) { r = null; }
-  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), v: COV, t: Date.now() - 7 * 864e5 + 36e5 }; // mislukt: over ca. 1 uur opnieuw
+  o.rows[t.id] = r ? { ...r, t: Date.now() } : { ...(o.rows[t.id] || {}), v: COV, t: Date.now() - 7 * 864e5 + 6e5 }; // mislukt: over ca. 10 min opnieuw
   await st.fetch("https://chat/co-put", { method: "POST", body: JSON.stringify(o) });
 }
 async function refJob(env, k) {
