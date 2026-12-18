@@ -1001,6 +1001,22 @@ function anlBlendW(P, od) { if (!od) return { ...P, m: 0 }; const q = od.map(v =
   return { ...P, p1: b[0], px: b[1], p2: b[2], top: SL.slice(0, 3).map(z => z[0]), m: 1 }; }
 const XANL_TR = /Galatasaray|Fenerbah|Be[sş]ikta[sş]|Trabzonspor|Ba[sş]ak[sş]ehir|G[oö]ztepe|Samsunspor/i;
 // ---- Eredivisie-analyse in het Nederlands: max 2 per dag, alleen duidelijke favorieten; de ochtend erna eerlijk de uitslag ----
+// ---- Maandag: Nederlanders in het buitenland, weekendoverzicht (goals + assists) in het Nederlands ----
+async function xNLB(env) {
+  if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
+  const now = Date.now(), nlT = new Date(now + 1 * 36e5); if (nlT.getUTCDay() !== 1 || nlT.getUTCHours() < 10 || nlT.getUTCHours() >= 13) return;
+  const wk = "nlb" + nlT.toISOString().slice(0, 10), st = (await ffKv(env, "xnlb")) || {}; if (st[wk]) return; st[wk] = 1; await ffKv(env, "xnlb", st);
+  const SP = await (await fetch("https://scoreatlas.org/spelers.json", { cf: { cacheTtl: 3600 } })).json(), PL = SP.nlb || [], T = new Set(PL.map(r => r[3]));
+  const F = []; for (let i = 1; i <= 3; i++) { const d = new Date(now + 1 * 36e5 - i * 864e5).toISOString().slice(0, 10); try { F.push(...((await capi(env, "/fixtures?date=" + d + "&timezone=Europe/Amsterdam", 3600)) || []).filter(f => /^(FT|AET|PEN)$/.test(f.fixture.status.short) && (T.has(f.teams.home.id) || T.has(f.teams.away.id)))); } catch (e) {} }
+  const ids = F.map(f => f.fixture.id), D = []; for (let i = 0; i < ids.length && i < 60; i += 20) { try { D.push(...((await capi(env, "/fixtures?ids=" + ids.slice(i, i + 20).join("-"), 3600)) || [])); } catch (e) {} }
+  const by = new Map(PL.map(r => [r[0], { n: String(r[1]).replace(/^[A-Z]\.\s*/, ""), t: r[2], g: 0, a: 0 }]));
+  for (const f of D) for (const e of f.events || []) { if (e.type !== "Goal" || /Own|Missed/i.test(e.detail || "") || /shootout/i.test(e.comments || "")) continue; const p = e.player && by.get(e.player.id), q = e.assist && by.get(e.assist.id); if (p) p.g++; if (q) q.a++; }
+  const R = [...by.values()].filter(x => x.g || x.a).sort((x, y) => y.g * 3 + y.a * 2 - (x.g * 3 + x.a * 2)); if (!R.length) return;
+  const head = "🧡 Nederlanders in het buitenland · het weekend", tail = "\n\nAlles live: scoreatlas.org/nl-nederlanders-in-het-buitenland.html\n#Oranje";
+  const lines = R.map(x => (x.g ? "⚽".repeat(Math.min(x.g, 3)) + (x.g > 3 ? "×" + x.g : "") : "") + (x.a ? (x.g ? " " : "") + "🅰️".repeat(Math.min(x.a, 2)) : "") + " " + x.n + " (" + x.t + ")");
+  const tx = head + "\n\n" + xFit(lines, 270 - head.length - tail.length + 23 - 60) + tail;
+  try { await xPost(env, tx); } catch (e) { await ffKv(env, "xerr", { t: now, e: "nlb " + String(e.message).slice(0, 160) }); }
+}
 async function xAnlNL(env) {
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), nlT = new Date(now + 1 * 36e5), day = nlT.toISOString().slice(0, 10), hr = nlT.getUTCHours() + nlT.getUTCMinutes() / 60, pc = v => Math.round(v * 100);
@@ -1714,7 +1730,7 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(new Promise(r => setTimeout(r, 50000)).then(() => cntFlush(env))); // tellers van cron-taken
     if (ev.cron === "* * * * *" || ev.cron === "*/1 * * * *") { ctx.waitUntil(pushJob(env)); ctx.waitUntil(scoutStep(env).catch(() => {})); ctx.waitUntil(coachStep(env).catch(() => {})); ctx.waitUntil(ffStep(env).catch(() => {})); ctx.waitUntil(xAuto(env).catch(() => {})); ctx.waitUntil(xSched(env).catch(() => {})); ctx.waitUntil(xGoalStep(env).catch(() => {})); ctx.waitUntil(xPoll(env).catch(() => {})); ctx.waitUntil(xPre(env).catch(() => {})); ctx.waitUntil(xEuro(env).catch(() => {})); ctx.waitUntil(mrStep(env).catch(() => {})); return; }
-    if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xAnl(env).catch(() => {})); ctx.waitUntil(xAnlNL(env).catch(() => {})); ctx.waitUntil(anlWarm(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
+    if (ev.cron === "1-59/2 * * * *") { ctx.waitUntil((async () => { const fc = { waitUntil: p => p.catch(() => {}) }; try { await cmAgg(env, fc); } catch (e) {} try { await kpAgg(env, fc, 203); } catch (e) {} })()); ctx.waitUntil(xQuote(env).catch(() => {})); ctx.waitUntil(xAnl(env).catch(() => {})); ctx.waitUntil(xAnlNL(env).catch(() => {})); ctx.waitUntil(xNLB(env).catch(() => {})); ctx.waitUntil(anlWarm(env).catch(() => {})); ctx.waitUntil(xWeek(env).catch(() => {})); ctx.waitUntil(xRef(env).catch(() => {})); ctx.waitUntil(xDha(env).catch(() => {})); ctx.waitUntil(pmStep(env).catch(() => {})); return; } // niet-tweet-taken en zoekopdrachten op oneven minuten: eigen limiet
     if (ev.cron === "*/2 * * * *") { ctx.waitUntil(oddsWarm(env).catch(() => {})); ctx.waitUntil(preWarm(env).catch(() => {})); ctx.waitUntil(dayWarm(env).catch(() => {})); ctx.waitUntil(topWarm(env).catch(() => {})); ctx.waitUntil(tbWarm(env).catch(() => {})); return; } // zware opwarm-taken apart: eigen limiet aan verzoeken, zodat de bot-tweets niet blokkeren
     if (ev.cron === "*/20 * * * *") ctx.waitUntil(indexNow(env).catch(() => {}));
     if (ev.cron === "*/20 * * * *" && env.CHAT) ctx.waitUntil(env.CHAT.get(env.CHAT.idFromName("__src")).fetch("https://chat/src-fix?d=2026-12-17&k=direct&n=25&once=test1217").catch(() => {})); // eenmalig: 25 testbezoeken van 17 dec eraf
