@@ -550,6 +550,9 @@ function xFT(f) {
   const body = xFit(lines, 270 - tags.length - 4);
   return body + "\n\n" + tags;
 }
+// Link per taal: niet-Turkse tweets krijgen een eigen landingspagina met een linkplaatje in die taal (anders toont X het Turkse og-v3.jpg)
+const XLNK = { nl: "nl-wedstrijd.html", es: "es-partido.html", pt: "pt-jogo.html" };
+const xU = (id, l) => XLNK[l] ? "https://scoreatlas.org/" + XLNK[l] + "?m=" + id : "https://scoreatlas.org/?m=" + id + "&k=x";
 function xHT(f, nl) {
   const h = f.teams.home.name, a = f.teams.away.name, gh = f.goals.home | 0, ga = f.goals.away | 0, G = xGoals(f);
   const L2 = XLG[f.league.id] || XLO[f.league.id] || (SALG[f.league.id] ? [SALG[f.league.id][1], SALG[f.league.id][2]] : ["", ""]);
@@ -560,7 +563,7 @@ function xHT(f, nl) {
   if (G[f.teams.away.id].length) lines.push("⚽ " + a + ": " + fix(G[f.teams.away.id].join(", ")));
   const tags = [xMT(h, a), L2[1], xTag(h), xTag(a)].filter(Boolean).join(" ");
   const big = nl || [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || [2, 3, 848].includes(f.league.id);
-  const ln = "\n\nhttps://scoreatlas.org/?m=" + f.fixture.id + "&k=x"; // altijd: link naar de wedstrijdpagina
+  const ln = "\n\n" + xU(f.fixture.id, nl ? "nl" : ""); // altijd: link naar de wedstrijdpagina
   return xFit(lines, 270 - tags.length - ln.length - 4) + ln + "\n\n" + tags;
 }
 function xLU(f, lu) {
@@ -1065,7 +1068,7 @@ async function xAnlNL(env) {
   K.sort((u, v) => v.big - u.big || (v.hard ? .5 : v.mx) - (u.hard ? .5 : u.mx)); const c = K[0]; if (!c) { await ffKv(env, "xanlnl", S); return; } if (c.hard) S.h = 1;
   const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = c.hard && P.px > Math.max(P.p1, P.p2) ? "X" : P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : f === "2" ? P.p2 : P.px), sk = P.top[0], tk = new Date(x.ts + 1 * 36e5).toISOString().slice(11, 16);
   const fm = R => { const z = (R || []).slice(0, 5); let w = 0, d = 0, l = 0; for (const r of z) { if (r[0] > r[1]) w++; else if (r[0] === r[1]) d++; else l++; } return w + "W " + d + "G " + l + "V"; };
-  const out = ["🎯 Wedstrijdanalyse | Eredivisie", H + " – " + Aw + " · " + tk, "", "🏆 Wie wint?", H + " " + pc(P.p1) + "% · Gelijk " + pc(P.px) + "% · " + Aw + " " + pc(P.p2) + "%", (c.hard ? (f === "X" ? "⚖️ Spannende wedstrijd · gelijkspel ligt voor de hand" : "⚖️ Spannende wedstrijd · lichte favoriet: " + (f === "1" ? H : Aw)) : "👉 Favoriet: " + (f === "1" ? H : Aw)), "", "📌 Voorspelde uitslag: " + H + " " + sk + " " + Aw, "", "📊 Laatste 5: " + H + " " + fm(x.h[3]) + " · " + Aw + " " + fm(x.a[3]), "", xMT(H, Aw) + " #Eredivisie", "scoreatlas.org/?m=" + c.id + "&k=x"];
+  const out = ["🎯 Wedstrijdanalyse | Eredivisie", H + " – " + Aw + " · " + tk, "", "🏆 Wie wint?", H + " " + pc(P.p1) + "% · Gelijk " + pc(P.px) + "% · " + Aw + " " + pc(P.p2) + "%", (c.hard ? (f === "X" ? "⚖️ Spannende wedstrijd · gelijkspel ligt voor de hand" : "⚖️ Spannende wedstrijd · lichte favoriet: " + (f === "1" ? H : Aw)) : "👉 Favoriet: " + (f === "1" ? H : Aw)), "", "📌 Voorspelde uitslag: " + H + " " + sk + " " + Aw, "", "📊 Laatste 5: " + H + " " + fm(x.h[3]) + " · " + Aw + " " + fm(x.a[3]), "", xMT(H, Aw) + " #Eredivisie", xU(c.id, "nl").replace("https://", "")];
   let tx = out.join("\n"); if (tx.length > 280) tx = out.filter((l, i) => i !== 9 && i !== 10).join("\n");
   try { await xPost(env, tx.slice(0, 280)); S.n++; S.m.push({ id: c.id, h: H, a: Aw, f, fp, sk }); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anlnl " + String(e.message).slice(0, 160) }); S.n++; }
   await ffKv(env, "xanlnl", S);
@@ -1408,7 +1411,7 @@ async function xGoalStep(env) {
     // Alleen de feiten, geen commentaar: zoals de ScoreAtlas-melding (club, maker, minuut, stand)
     const bigL = [f.teams.home, f.teams.away].some(t => XBIG.has(t.id)) || eu || nlL;
     const txt = (nlL ? "⚽ GOAL | " : "⚽ GOL | ") + sc.name + "\n" + (who ? (nlL ? who.replace(" (k.k.)", " (e.d.)") : who) + " " + m : m) + "\n" + f.teams.home.name + " " + hg + "-" + ag + " " + f.teams.away.name
-      + "\n\nhttps://scoreatlas.org/?m=" + id + "&k=x" + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
+      + "\n\n" + xU(id, nlL ? "nl" : "") + "\n\n" + [xMT(f.teams.home.name, f.teams.away.name), xTag(sc.name), L2a[1]].filter(Boolean).join(" ");
     if (XLO[f.league.id] && !(await xLoOk(env))) { S[id] = o; ch = true; continue; } // lagere liga's (alleen de 6 grote clubs komen hier): maker na 15 min nog onbekend → toch tweeten met minuut
     let gm = null; try { gm = await xGolMedia(env, nlL ? "nl" : "tr"); } catch (e) {}
     try { try { await xPost(env, txt.slice(0, 280), null, gm ? [gm] : null); } catch (e) { if (!gm) throw e; await ffKv(env, "xgolmid", {}); await xPost(env, txt.slice(0, 280)); } sent++; if (XLO[f.league.id]) await xLoInc(env); } catch (e) { await ffKv(env, "xerr", { t: Date.now(), e: "goal " + String(e.message).slice(0, 200) }); }
