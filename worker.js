@@ -1081,10 +1081,12 @@ async function xAnl(env) {
   if (XNOBET) return; // 18-12-2026: geen voorspellingen/analyses meer tweeten
   if (!env.X_CLIENT_ID) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), tr = new Date(now + 3 * 36e5), day = tr.toISOString().slice(0, 10), hr = tr.getUTCHours() + tr.getUTCMinutes() / 60;
-  const S = (await ffKv(env, "xanl")) || { d: "", n: 0, t: 0, m: [], r: "" }; if (now - (S.t || 0) < 10 * 6e4) return; S.t = now;
+  const S = (await ffKv(env, "xanl")) || { d: "", n: 0, t: 0, m: [], r: "" }; let FQ = await ffKv(env, "xanlf"); if (day === "2026-12-19" && (!FQ || FQ.d !== day)) { FQ = { d: day, q: [1575259, 1575265, 1557524, 1557523] }; await ffKv(env, "xanlf", FQ); } // 19-12: eenmalig op verzoek 2x Bundesliga + 2x Premier League
+  const force = FQ && FQ.d === day && FQ.q && FQ.q.length ? FQ.q : null;
+  if (now - (S.t || 0) < (force ? 1.5 : 10) * 6e4) return; S.t = now;
   const pc = v => Math.round(v * 100);
   // 1) de ochtend erna: resultaten van gisteren (eerlijk, ook als het niet uitkwam)
-  if (hr >= 10 && hr < 20 && S.m && S.m.some(z => !z.skip) && S.d !== day && S.r !== S.d) {
+  if (!force && hr >= 10 && hr < 20 && S.m && S.m.some(z => !z.skip) && S.d !== day && S.r !== S.d) {
     const L = []; let open = false;
     for (const p of S.m.filter(z => !z.skip)) { let f = null; try { f = ((await capi(env, "/fixtures?id=" + p.id, 600)) || [])[0]; } catch (e) {}
       if (!f) continue; const st = f.fixture.status.short; if (!/^(FT|AET|PEN)$/.test(st)) { if (/^(NS|1H|HT|2H|ET|BT|P|LIVE|SUSP|INT)$/.test(st)) open = true; continue; }
@@ -1098,20 +1100,22 @@ async function xAnl(env) {
   }
   if (S.d !== day) { S.d = day; S.n = 0; S.m = []; S.h = 0; }
   // 2) vanaf 11:30 tot 3 analyses, één per ronde, minstens 60 min voor de aftrap
-  if (hr < 11.5 || hr >= 22 || S.n >= 3) { await ffKv(env, "xanl", S); return; }
+  if (!force && (hr < 11.5 || hr >= 22 || S.n >= 3)) { await ffKv(env, "xanl", S); return; }
   const A = await anlGet(env), done = new Set(S.m.map(x => x.id)), C = [];
-  for (const [k, x] of Object.entries(A)) { const id = +k; if (done.has(id) || !x || !x.h || !x.a || x.ts - now < 60 * 6e4) continue;
+  for (const [k, x] of Object.entries(A)) { const id = +k; if (force && !force.includes(id)) continue; if (done.has(id) || !x || !x.h || !x.a || x.ts - now < (force ? 3 : 60) * 6e4) continue;
     if (new Date(x.ts + 3 * 36e5).toISOString().slice(0, 10) !== day) continue; if ((x.h[3] || []).length < 5 || (x.a[3] || []).length < 5) continue;
     const lg = (x.lg || [])[0], nm = x.h[1] + " " + x.a[1]; let pr = 0;
     if (lg === 203) pr = 100; else if (XANL_TR.test(nm) && [2, 3, 848, 206].includes(lg)) pr = 95; else if ([2, 3, 848].includes(lg)) pr = 80; else if ([39, 140, 135, 78, 61].includes(lg)) pr = 70; else if ([204, 205, 206].includes(lg)) pr = 50; else continue;
     if (XANL_TR.test(nm)) pr += 5; C.push({ id, x, pr }); }
   // Alleen duidelijke wedstrijden tweeten: met oranlar, favoriet ≥ 58% (Turkse belangstelling ≥ 52%); toss-ups (zoals 36/26/38) overslaan
+  if (force) { const ok = new Set(C.map(z => z.id)); if (force.some(z => !ok.has(z))) { FQ.q = FQ.q.filter(z => ok.has(z)); await ffKv(env, "xanlf", FQ); } }
   const OM = (await ffKv(env, "od:" + day)) || {}, K = [];
   C.sort((u, v) => v.pr - u.pr || u.x.ts - v.x.ts);
   // Ook moeilijke wedstrijden (gebruiker 18-12): max 1 "başa baş" per dag, alleen bij grote belangstelling, eerlijk als spannend gelabeld
-  for (const c of C.slice(0, 40)) { const od = OM[c.id] || null; if (!od) continue; const P = anlBlendW(anlPredW(c.x), od), mx = Math.max(P.p1, P.p2);
+  for (const c of C.slice(0, 40)) { const od = OM[c.id] || (force ? await xOdds(env, c.id) : null); if (!od) { if (force) { FQ.q = FQ.q.filter(z => z !== c.id); await ffKv(env, "xanlf", FQ); } continue; } const P = anlBlendW(anlPredW(c.x), od), mx = Math.max(P.p1, P.p2);
+    if (force) { K.push({ ...c, P, od, mx, hard: mx < .5 || P.px >= mx ? 1 : 0 }); continue; }
     if (mx < (c.pr >= 95 ? .52 : .58) || P.px >= mx) { if (!S.h && c.pr >= 95) K.push({ ...c, P, od, mx, hard: 1 }); continue; } K.push({ ...c, P, od, mx }); }
-  const kv = z => z.hard ? z.pr + 15 : z.pr + 40 * z.mx; K.sort((u, v) => kv(v) - kv(u)); const c = K[0]; if (!c) { await ffKv(env, "xanl", S); return; }
+  const kv = z => z.hard ? z.pr + 15 : z.pr + 40 * z.mx; K.sort((u, v) => force ? u.x.ts - v.x.ts : kv(v) - kv(u)); const c = K[0]; if (!c) { await ffKv(env, "xanl", S); return; }
   if (c.hard) S.h = 1;
   const x = c.x, P = c.P, H = x.h[1], Aw = x.a[1], f = c.hard && P.px > Math.max(P.p1, P.p2) ? "X" : P.p1 >= P.p2 ? "1" : "2", fp = pc(f === "1" ? P.p1 : f === "2" ? P.p2 : P.px);
   const lgn = (XLG[x.lg[0]] || [x.lg[1], ""]), tk = new Date(x.ts + 3 * 36e5).toISOString().slice(11, 16);
@@ -1138,6 +1142,7 @@ async function xAnl(env) {
   } catch (e) {}
   const T2 = ["📋 Maçın detayları | " + H + " – " + Aw, "", ...D, "", "📊 Son 5 maç", H + ": " + fm(x.h[3]), Aw + ": " + fm(x.a[3])];
   let o2 = T2.join("\n"); if (o2.length > 280) o2 = T2.slice(0, 2 + D.length).join("\n").slice(0, 280);
+  if (force) { FQ.q = FQ.q.filter(z => z !== c.id); await ffKv(env, "xanlf", FQ); }
   try { const r1 = await xPost(env, out); S.n++; S.m.push({ id: c.id, h: H, a: Aw, f, fp, top: [sk] });
     if (r1 && r1.id && D.length) { try { await xPost(env, o2, r1.id); } catch (e) { await ffKv(env, "xerr", { t: now, e: "anl2 " + String(e.message).slice(0, 160) }); } }
   } catch (e) { await ffKv(env, "xerr", { t: now, e: "anl " + String(e.message).slice(0, 160) }); S.m.push({ id: c.id, skip: 1, h: H, a: Aw, f, fp, top: [sk] }); }
