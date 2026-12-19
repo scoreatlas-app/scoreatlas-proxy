@@ -1084,7 +1084,7 @@ async function xAnl(env) {
   const S = (await ffKv(env, "xanl")) || { d: "", n: 0, t: 0, m: [], r: "" }; let FQ = await ffKv(env, "xanlf"); if (day === "2026-12-19" && (!FQ || FQ.d !== day)) { FQ = { d: day, q: [1575259, 1575265, 1557524, 1557523] }; await ffKv(env, "xanlf", FQ); } // 19-12: eenmalig op verzoek 2x Bundesliga + 2x Premier League
   const force = FQ && FQ.d === day && FQ.q && FQ.q.length ? FQ.q : null;
   if (now - (S.t || 0) < (force ? 1.5 : 10) * 6e4) return; S.t = now;
-  const pc = v => Math.round(v * 100);
+  const pc = v => Math.round(v * 100), xl = t => t.replace(/scoreatlas\.org\/\S+/g, "x".repeat(23)).length; // X telt een link als 23 tekens
   // 1) de ochtend erna: resultaten van gisteren (eerlijk, ook als het niet uitkwam)
   if (!force && hr >= 10 && hr < 20 && S.m && S.m.some(z => !z.skip) && S.d !== day && S.r !== S.d) {
     const L = []; let open = false;
@@ -1101,7 +1101,7 @@ async function xAnl(env) {
   if (S.d !== day) { S.d = day; S.n = 0; S.m = []; S.h = 0; }
   // 2) vanaf 11:30 tot 3 analyses, één per ronde, minstens 60 min voor de aftrap
   if (!force && (hr < 11.5 || hr >= 22 || S.n >= 3)) { await ffKv(env, "xanl", S); return; }
-  const A = await anlGet(env), done = new Set(S.m.map(x => x.id)), C = [];
+  const A = await anlGet(env), done = new Set(S.m.filter(x => !(force && x.skip)).map(x => x.id)), C = [];
   for (const [k, x] of Object.entries(A)) { const id = +k; if (force && !force.includes(id)) continue; if (done.has(id) || !x || !x.h || !x.a || x.ts - now < (force ? 3 : 60) * 6e4) continue;
     if (new Date(x.ts + 3 * 36e5).toISOString().slice(0, 10) !== day) continue; if ((x.h[3] || []).length < 5 || (x.a[3] || []).length < 5) continue;
     const lg = (x.lg || [])[0], nm = x.h[1] + " " + x.a[1]; let pr = 0;
@@ -1126,8 +1126,11 @@ async function xAnl(env) {
   const tail = ["", [xMT(H, Aw), lgn[1]].filter(Boolean).join(" "), "scoreatlas.org/?m=" + c.id + "&k=x"];
   const T1 = ["🎯 Maç Analizi | " + lgn[0], H + " – " + Aw + " · " + tk, "", "🏆 Kim kazanır?", H + " %" + pc(P.p1) + " · Beraberlik %" + pc(P.px) + " · " + Aw + " %" + pc(P.p2), (c.hard ? (f === "X" ? "⚖️ Başa baş maç · beraberliğe yakın" : "⚖️ Başa baş maç · hafif favori: " + FN) : "👉 Favori: " + FN), "", "📌 Skor tahmini: " + H + " " + sk + " " + Aw];
   const T1o = od ? ["", "💹 " + H + " " + od[0] + " | Beraberlik " + od[1] + " | " + Aw + " " + od[2]] : [];
-  let out = ""; for (const v of [[T1o], [T1o.map(z => z.replace(H + " ", "1: ").replace("Beraberlik ", "X: ").replace(Aw + " ", "2: "))], []]) { out = T1.concat(...v, tail).join("\n"); if (out.length <= 280) break; }
-  if (out.length > 280) { S.m.push({ id: c.id, skip: 1 }); await ffKv(env, "xanl", S); return; }
+  let out = ""; for (const v of [[T1o], [T1o.map(z => z.replace(H + " ", "1: ").replace("Beraberlik ", "X: ").replace(Aw + " ", "2: "))], []]) { out = T1.concat(...v, tail).join("\n"); if (xl(out) <= 280) break; }
+  if (xl(out) > 280) { // lange clubnamen: compacte versie (1/X/2) proberen
+    const T1c = T1.map(z => z.startsWith(H + " %") ? "1: %" + pc(P.p1) + " · X: %" + pc(P.px) + " · 2: %" + pc(P.p2) : z.startsWith("📌 Skor tahmini") ? "📌 Skor tahmini: " + sk : z);
+    for (const v of [[T1o.map(z => z.replace(H + " ", "1: ").replace("Beraberlik ", "X: ").replace(Aw + " ", "2: "))], []]) { out = T1c.concat(...v, tail).join("\n"); if (xl(out) <= 280) break; } }
+  if (xl(out) > 280) { if (force) { FQ.q = FQ.q.filter(z => z !== c.id); await ffKv(env, "xanlf", FQ); } S.m.push({ id: c.id, skip: 1 }); await ffKv(env, "xanl", S); return; }
   // Details uit de markten (1 extra API-verzoek) + model
   let D = []; try { const OA = ((await capi(env, "/odds?fixture=" + c.id, 1800)) || [])[0], BK = (OA && OA.bookmakers) || [];
     const bet = id => { for (const b of [BK.find(z => z.id === 8), ...BK].filter(Boolean)) { const x = (b.bets || []).find(z => z.id === id); if (x && x.values && x.values.length) return x.values; } return null; };
