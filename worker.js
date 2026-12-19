@@ -974,11 +974,13 @@ const XLGN = { 203: "Trendyol Süper Lig", 2: "UEFA Şampiyonlar Ligi", 3: "UEFA
 async function xRef(env) {
   if (!env.X_CLIENT_ID || !env.API_KEY) return; const cfg = (await ffKv(env, "xcfg")) || {}; if (cfg.off) return;
   const now = Date.now(), S = (await ffKv(env, "xref")) || { t: 0, d: {} }; if (now - (S.t || 0) < 55 * 6e4) return; S.t = now;
-  for (const k of Object.keys(S.d)) if (now - S.d[k] > 10 * 864e5) delete S.d[k];
+  for (const k of Object.keys(S.d)) if (now - S.d[k] > 10 * 864e5) delete S.d[k]; for (const k of Object.keys(S.nr || {})) if (now - S.nr[k] > 10 * 864e5) delete S.nr[k];
   if (!S.seed) { S.seed = 1; S.d[1636398] = now; } // Kızılyıldız-Trabzonspor (Godinho): handmatig getweet
-  const seen = new Set(), days = ["tr", "", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"], wd = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+  const seen = new Set(), days = ["", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"], wd = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
   for (const tid of [611, 645, 549, 998]) { let F = []; try { F = (await apiJ("/fixtures?team=" + tid + "&next=2", env)) || []; } catch (e) { continue; }
-    for (const f of F) { const id = f.fixture.id; if (seen.has(id) || S.d[id]) continue; seen.add(id); const r = String(f.fixture.referee || "").trim(); if (!r) continue;
+    for (const f of F) { const id = f.fixture.id; if (seen.has(id) || S.d[id]) continue; seen.add(id); const r = String(f.fixture.referee || "").trim(); S.nr = S.nr || {}; if (!r) { S.nr[id] = now; continue; }
+      // 19-12-2026: alleen tweeten als we de wedstrijd eerder zónder scheidsrechter zagen (dus net aangewezen), anders is het oud nieuws
+      if (!S.nr[id] || now - S.nr[id] > 3 * 36e5) { S.d[id] = now; continue; }
       if ((f.fixture.timestamp * 1000) - now > 6 * 864e5 || (f.fixture.timestamp * 1000) < now) continue;
       const [nm, ct] = r.split(/\s*,\s*/), ulke = XREFTR[ct] || ct || ""; const H = f.teams.home.name, A = f.teams.away.name, tk = new Date(f.fixture.timestamp * 1000 + 3 * 36e5);
       const ds = tk.getUTCDate() + " " + days[tk.getUTCMonth() + 1] + " " + wd[tk.getUTCDay()] + ", " + tk.toISOString().slice(11, 16);
